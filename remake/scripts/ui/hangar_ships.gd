@@ -3,10 +3,11 @@ extends RefCounted
 ## WHAT THIS IS: the Ships tab of the hangar: one card per hull (ship
 ## type) the pilot can buy for their next launch.
 ##
-## HOW IT WORKS: build() writes a short intro, then makes a grid of cards,
-## 2 per row, in Ships.ORDER. Each card shows the hull's size class, its
-## description and its numbers (hull, shields, top speed, special
-## ability). refresh_card() writes each card's footer 4 times a second:
+## HOW IT WORKS: build() makes a grid of cards, 2 per row, in Ships.ORDER.
+## Each card shows the hull's name, its class (Strike craft, Corvette, ...)
+## and its short text (Ships.blurb, 2 to 5 words), and nothing else: no
+## numbers. A card is only as tall as those lines and its footer.
+## refresh_card() writes each card's footer 4 times a second:
 ##   - "Locked: needs ..." while the Admiral hasn't researched it yet;
 ##   - "Your ship for the next launch" for the hull already chosen (the
 ##     card is selected, with a green footer);
@@ -27,18 +28,15 @@ extends RefCounted
 
 ## Build the Ships tab's cards on hangar `h` (see HOW IT WORKS).
 static func build(h: Hangar) -> void:
-	# Step 1: the intro, as wide as the tab.
-	var intro := UiKit.label("Strike craft (Scout to Bomber) fit through the jungle's narrow gaps. Corvettes and bigger stay in the lanes, see farther and hit harder, but are slow to turn and easy prey out of position. Buying a different ship trades your current one in for half its price (modules 40%).", 13, Palette.MIST, true)
-	UiKit.pin_width(intro, h._card_width(1))
-	h._content.add_child(intro)
-	# Step 2: one card per hull, 2 per row.
+	# One card per hull, 2 per row. The card's description is two short
+	# lines: the class, then the hull's short text.
 	var g := h._grid(2)
 	var w := h._card_width(2)
 	for id: String in Ships.ORDER:
 		var d: Dictionary = Ships.HULLS[id]
-		# The hull's "size" (0..3) picks its size class.
-		var size_label: String = ["Strike craft · fits the jungle", "Corvette", "Frigate", "Capital ship"][int(d["size"])]
-		var sub := "%s\n%s\nHull %d · Shields %d · Top speed %d · Ability: %s (%s)" % [size_label, Ships.blurb(id), int(d["hull"]), int(d["shield"]), int(d["max"]), d["special_label"], d["special_info"]]
+		# The hull's "size" (0..3) picks its class name.
+		var size_label: String = ["Strike craft", "Corvette", "Frigate", "Capital ship"][int(d["size"])]
+		var sub := "%s\n%s" % [size_label, Ships.blurb(id)]
 		var hid := id
 		h._make_card(g, "ship:" + id, String(d["label"]), sub, w, func() -> void: buy(h, hid))
 
