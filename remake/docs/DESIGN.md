@@ -226,8 +226,8 @@ damage table; with the damage modifiers removed it picks no damage multiplier.
 
 (The "+25% vs small", "strong vs corvettes" and "vs large/turrets" parts of the
 roles are damage modifiers. They hold while the damage modifiers are kept, and
-not with them removed; see "Weapon kinds" below. The hangar texts follow the
-switch.)
+not with them removed; see "Weapon kinds" below. The ships' short texts in the
+hangar read the same either way.)
 
 Full flight stats (accel, reverse, strafe, turn bleed, assist, boost,
 vision, radius, length), weapons and specials are in
@@ -319,7 +319,7 @@ example bombers and lances punishing lone frigates) is not backed by
 multipliers. With the switch off they are enforced as before. Balance with the
 switch on is for the user's own testing.
 
-The switch also decides which texts players read (the hull and turret blurbs,
+The switch also decides which texts players read (the turret blurbs,
 the help page and the Admiral board's turret note), and, for a preset with
 pairs (the standard rules included), `CouncilPresets.variant_string()` adds
 `minion_cap:on`, `lance_role:on` and `bomber_role:both` while the switch is
@@ -813,8 +813,12 @@ Pacing target in AI matches: bombers ~3–4 min, corvettes ~6–8, frigates
   cooldowns (special, routing, focus), boost, speed; bottom-left 6 item
   slots (kit charges, R hint); bottom-right minimap with fog; right kill
   feed; centre banners. Turret aggro warning when a turret targets you.
-- **Hangar** (B, docked; modules also in a bay): tabs Ships / Modules /
-  Gear / Kits; locked items explain which research unlocks them.
+- **Hangar** (B, docked; modules also in a bay): tabs Ships / Ship Module /
+  Pilot Gear / Kits (the tab keys in the code stay Ships, Modules, Gear,
+  Kits); locked items explain which research unlocks them. The Ships tab is
+  plain: no intro paragraph and no stats, each card shows the hull's name,
+  its class, a 2 to 5 word text such as "Agile dogfighter", and the price or
+  the lock.
 - **Admiral board** (Tab): Research (HW2-style board), Build (drones,
   turrets per node, bays, wards), Mothership (upgrades, move), Fleet
   (waypoint, minion control). Map tools with click-to-place.

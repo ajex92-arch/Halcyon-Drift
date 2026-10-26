@@ -183,6 +183,20 @@ plays exactly as before (det_check -Full identical). `docs/PROGRESS.md` has the 
 | A hit flashes the outline and leaves the fill alone: for the same 0.09 s the line turns toward white and is drawn thicker (pilot ships of both teams, minions, drones, wards, turrets, repair bays, derelict camps, snub fighters and both motherships; not the pilot extractor of the `pilot_mining:extractor` variant, which draws itself) | `ShipVisual._draw_hull`, `UnitVisual._poly`, `UnitVisual._draw_mothership`, `CinderPaint.draw_shape`, `Palette.hit_edge()` and `hit_width()` | `Palette.HIT_FLASH` 0.8, `HIT_FLASH_MOTHER` 0.4, `HIT_WIDTH_GAIN` 1.2 | no |
 | The lane and node names on the map are never taller than about 60 screen pixels: each is drawn at the smaller of its old size (180 and 150 world units) and the size that is 60 pixels tall at the camera's zoom | `MapDecor._process` and `_draw_names` (the names have a child node of their own, so only they are redrawn when their size changes) | `MapDecor.LABEL_MAX_PX` 60 | no |
 
+## A simpler hangar (user test fork)
+
+Interface only: not a variant key and not a setting. What the pilot reads in the hangar is fixed in the code, and a match
+plays exactly as before (det_check -Full identical). The Ship Module, Pilot Gear and Kits tabs' cards do not change.
+
+| what | where | the numbers | plays differently |
+|---|---|---|---|
+| The Ships tab has no intro paragraph, and a ship's card has no stats (no hull, shields, top speed or special ability): it shows the ship's name, its class (Strike craft, Corvette, Frigate or Capital ship), its short text and the footer (price, trade-in price, shortfall, the lock or "Your ship for the next launch"). The cards are as tall as those lines | `HangarShips.build` | none | no |
+| Each ship's short text is 2 to 5 words: Scout "Fastest ship, widest vision", Fighter "Agile dogfighter", Lance Fighter "Heavy Strike Craft", Bomber "Slow torpedo ship", Logistics Corvette "Repair corvette", Support Corvette "Command corvette", Flak Frigate "Flak lane anchor", Ion Frigate "Ion beam frigate", Destroyer "Heavy-gun capital ship", Battlecruiser "The heaviest hull". The names do not change, and the Ships tab is the only place that shows these texts | `Ships.HULLS` "blurb" and "blurb_removed" (both read the same), `Ships.blurb()` | none | no |
+| The hangar's second and third tab buttons read "Ship Module" and "Pilot Gear" (were "Modules" and "Gear"). The tab keys in the code stay Ships, Modules, Gear and Kits: a button's key is its node name, not its text | `scenes/ui/hangar.tscn`, `Hangar._ready` and `_set_tab` | none | no |
+
+Checked by `tests/team_check.gd` (step 11: the four button texts, and each button opens the tab with its key);
+`tests/team_shots.gd` takes a picture of the open hangar on each tab.
+
 ## Every other switch: off by default, opt-in with --variant
 
 `REQ` = changes a requirement (kept as a switch: FUN_PLAN, "don't reject anything that
