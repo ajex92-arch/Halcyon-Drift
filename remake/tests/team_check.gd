@@ -410,6 +410,25 @@ func _seat_blocked(screen: StartScreen) -> bool:
 	return (screen.get_node("Scroll/Center/Card/Col/Seats/Pilot/Col/Pick") as Button).disabled
 
 
+## The four texts of the start screen as they are now (T-110), in the order
+## _short_texts() reads them: the rules, the Admiral's body, the Pilot's body and
+## the controls line. The Pilot body is the same for both teams: it names no team.
+const SHORT_TEXTS := [
+	"Two motherships face each other across three lanes joined by a crossing down the middle.",
+	"Spend the team treasury. You can launch a ship of your own.",
+	"Buy a ship, modules and pilot gear with your own credits; earn them from minion last hits, kills, assists, jungle derelicts and your share of every ore delivery.",
+	"Mouse aims · W thrust · S brake · A / D slide sideways · F dock · B hangar · Tab board · Space center the camera on your ship (hold to follow it) · Press H for keybindings.",
+]
+
+
+## The four texts the start screen shows on `screen`, in SHORT_TEXTS order.
+func _short_texts(screen: StartScreen) -> Array:
+	var texts := []
+	for path: String in ["Scroll/Center/Card/Col/Rules", "Scroll/Center/Card/Col/Seats/Admiral/Col/Body", "Scroll/Center/Card/Col/Seats/Pilot/Col/Body", "Scroll/Center/Card/Col/Controls"]:
+		texts.append((screen.get_node(path) as Label).text)
+	return texts
+
+
 ## The Pilot card's description text on `screen`.
 func _pilot_text(screen: StartScreen) -> String:
 	return (screen.get_node("Scroll/Center/Card/Col/Seats/Pilot/Col/Body") as Label).text
@@ -425,11 +444,11 @@ func _check_start_screen(marker: String) -> void:
 		return
 	var launched_team := Game.human_team
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Game.SETTINGS_FILE))
-	# Step 1: nothing remembered yet: Aurelian is pressed, and the texts name it.
+	# Step 1: nothing remembered yet: Aurelian is pressed, and the four texts are the short ones.
 	var screen := _new_screen()
 	_check("settings: Aurelian is pressed when nothing is remembered", _pressed_team(screen) == 0, "pressed: %d" % _pressed_team(screen))
 	_check("settings: the team text describes Aurelian", screen._team_blurb.text.begins_with("Aurelian:") and screen._team_blurb.text.contains("left of the map"), screen._team_blurb.text)
-	_check("settings: the Pilot card names Aurelian's computer Admiral", _pilot_text(screen).contains("commands Aurelian."))
+	_check("settings: the four texts are the short ones, Aurelian pressed", _short_texts(screen) == SHORT_TEXTS, _pilot_text(screen))
 	_check_screen_accent(screen, ACCENT_AUREL, "settings: Aurelian chosen")
 	# Step 2: press Vhorr: the setting, the texts, the highlight colour and the file follow.
 	(screen._team_buttons[1] as Button).pressed.emit()
@@ -437,11 +456,11 @@ func _check_start_screen(marker: String) -> void:
 	_check("settings: pressing Vhorr sets Game.human_team", Game.human_team == Rules.CINDER, str(Game.human_team))
 	_check("settings: Vhorr is the pressed button", _pressed_team(screen) == 1, "pressed: %d" % _pressed_team(screen))
 	_check("settings: the team text describes Vhorr", screen._team_blurb.text.begins_with("Vhorr:") and screen._team_blurb.text.contains("right of the map"), screen._team_blurb.text)
-	_check("settings: the Pilot card names Vhorr's computer Admiral", _pilot_text(screen).contains("commands Vhorr.") and not _pilot_text(screen).contains("commands Aurelian."), _pilot_text(screen))
+	_check("settings: the Pilot card shows the same short text for Vhorr", _pilot_text(screen) == SHORT_TEXTS[2] and _short_texts(screen) == SHORT_TEXTS, _pilot_text(screen))
 	var cfg := ConfigFile.new()
 	_check("settings: the file was written", cfg.load(Game.SETTINGS_FILE) == OK and str(cfg.get_value("game", "team", "")) == "vhorr")
 	(screen._team_buttons[0] as Button).pressed.emit()
-	_check("settings: pressing Aurelian again gives the team back", Game.human_team == Rules.HALCYON and _pressed_team(screen) == 0 and _pilot_text(screen).contains("commands Aurelian."))
+	_check("settings: pressing Aurelian again gives the team back and leaves the four texts unchanged", Game.human_team == Rules.HALCYON and _pressed_team(screen) == 0 and _short_texts(screen) == SHORT_TEXTS)
 	_check_screen_accent(screen, ACCENT_AUREL, "settings: after pressing Aurelian again")
 	(screen._team_buttons[1] as Button).pressed.emit()
 	screen.free()
