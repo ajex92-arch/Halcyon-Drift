@@ -14,7 +14,9 @@ extends PanelContainer
 ##     button (210 x 44 pixels) and Close (44 pixels tall);
 ##   BayRow: the hyperspace launch row, empty until HangarLaunch fills it;
 ##   Tabs (Ships, Modules, Gear, Kits): one button per tab, 110 pixels
-##     wide; each button's text is its tab's name;
+##     wide; each button's node name is its tab's key (the name the code
+##     uses) and its text is the name the pilot reads: "Ships",
+##     "Ship Module", "Pilot Gear" and "Kits";
 ##   Scroll > Content: the scroll area (at least 240 pixels tall) and the
 ##     column inside it that holds the current tab's cards;
 ##   SlotsHeading, then Slots: the heading and the row for the pilot's 6
@@ -54,8 +56,9 @@ var world: World
 ## The human pilot's profile: credits, the hull and modules for the next
 ## launch, gear slots, state (docked, flying, ...). Set by setup().
 var profile: PilotProfile
-## The tab being shown (one tab button's text: "Ships", "Modules", "Gear"
-## or "Kits"). The HUD reads it to rebuild the same tab after a resize.
+## The tab being shown (the key of one tab button, its node name: "Ships",
+## "Modules", "Gear" or "Kits"). The HUD reads it to rebuild the same tab
+## after a resize.
 var tab := "Ships"
 ## The title line: "Hangar · N credits".
 @onready var _title: Label = $Col/Head/Texts/Title
@@ -68,8 +71,8 @@ var tab := "Ships"
 ## a docked pilot's team has the Hyperspace Module and a working bay.
 @onready var _bay_row: HBoxContainer = $Col/BayRow
 ## The tab buttons in the Tabs row, in the order they appear. Each one's
-## text is its tab's name; _set_tab() colours the selected one in the highlight
-## colour.
+## node name is its tab's key; _set_tab() colours the selected one in the
+## highlight colour.
 @onready var _tab_buttons: Array[Button] = [$Col/Tabs/Ships, $Col/Tabs/Modules, $Col/Tabs/Gear, $Col/Tabs/Kits]
 ## The column inside the scroll area that holds the current tab's cards.
 @onready var _content: VBoxContainer = $Col/Scroll/Content
@@ -92,11 +95,12 @@ var _bay_launch_ids: Array = []
 ## in it. The tab contents come later, from _set_tab().
 func _ready() -> void:
 	# Step 1: Launch launches (its true / false answer is not needed),
-	# Close sends `closed`, and each tab button shows the tab it names.
+	# Close sends `closed`, and each tab button opens the tab whose key is
+	# its node name (its text is only what the pilot reads).
 	_launch.pressed.connect(launch)
 	$Col/Head/Close.pressed.connect(func() -> void: closed.emit())
 	for b in _tab_buttons:
-		b.pressed.connect(_set_tab.bind(b.text))
+		b.pressed.connect(_set_tab.bind(String(b.name)))
 	# Step 2: one card per gear slot (Items.SLOTS), sharing the row's width.
 	for i in Items.SLOTS:
 		var c := CardButton.new("Empty", "", "", 0)
@@ -167,7 +171,7 @@ func can_shop_goods() -> bool:
 	return mode() == "bay" and world.features.has("bay_shop") and (world.features["bay_shop"] as BayShopFeature).human_can_shop(self)
 
 
-## Show tab `t` (one tab button's text): colour its button in the highlight colour, throw
+## Show tab `t` (one tab key): colour its button in the highlight colour, throw
 ## away the old cards, build the new tab's cards and fill them in at once.
 ## Other files call it too (the HUD after a resize, tests/ui_tour.gd).
 func _set_tab(t: String) -> void:
@@ -176,8 +180,9 @@ func _set_tab(t: String) -> void:
 	# highlight colour.
 	var hi := UiKit.accent()
 	for b in _tab_buttons:
-		b.add_theme_color_override("font_color", hi if b.text == t else Palette.ICE)
-		b.add_theme_stylebox_override("normal", UiKit.box(Palette.INK, hi if b.text == t else Palette.LINE, 8))
+		var picked := String(b.name) == t
+		b.add_theme_color_override("font_color", hi if picked else Palette.ICE)
+		b.add_theme_stylebox_override("normal", UiKit.box(Palette.INK, hi if picked else Palette.LINE, 8))
 	# Step 2: remove the old cards (queue_free deletes a node at the end of
 	# this frame).
 	for c in _content.get_children():

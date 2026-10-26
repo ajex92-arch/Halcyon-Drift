@@ -1,8 +1,8 @@
 class_name HangarModules
 extends RefCounted
-## WHAT THIS IS: the Modules tab of the hangar: one card per ship module
-## (an add-on fitted to a hull, such as an extra gun), up to
-## Modules.MAX_PER_SHIP (2) per ship.
+## WHAT THIS IS: the Modules tab of the hangar (its button reads "Ship
+## Module"): one card per ship module (an add-on fitted to a hull, such as
+## an extra gun), up to Modules.MAX_PER_SHIP (2) per ship.
 ##
 ## HOW IT WORKS: build() writes a note line, then makes a grid of cards,
 ## 2 per row, in Modules.ORDER. refresh_card() writes each card's footer

@@ -39,6 +39,10 @@ extends Node
 ##  10. With --settings-check=<text>: the start screen's team row and the remembered
 ##      pick (see below), and that its highlight colour changes the moment a team
 ##      button is pressed.
+##  11. With --force-hud and a pilot: the hangar's four tab buttons read "Ships",
+##      "Ship Module", "Pilot Gear" and "Kits", and pressing each one opens the tab
+##      with the key the code uses ("Ships", "Modules", "Gear", "Kits"), which the HUD
+##      reads from Hangar.tab.
 ## It prints "team_check: N failures" (0 = all good), then quits.
 ## With --settings-check=<text> it also builds the start screen, presses a team's
 ## button, checks the game's setting, the texts, the highlight colour and the settings
@@ -108,6 +112,8 @@ func setup(w: World) -> void:
 	if Game.opt("force-hud", false):
 		_check_hud(seat, human_team)
 		_check_accent(seat, human_team)
+		if seat == "pilot":
+			_check_hangar_tabs()
 	_check_start_accent()
 	var marker := str(Game.opt("settings-check", ""))
 	if marker != "":
@@ -307,19 +313,40 @@ func _check_accent(seat: String, human_team: int) -> void:
 		_check("the Admiral board's note is %s" % who, _same(hud.board._away.get_theme_color("font_color"), want))
 
 
-## The selected tab of a tab row is in colour `want` (text and border) and the
-## others are not.
+## The selected tab of a tab row (`selected` is a tab's key, which is its button's
+## node name) is in colour `want` (text and border) and the others are not.
 func _check_tabs(what: String, tabs: Array, selected: String, want: Color, who: String) -> void:
 	var seen := 0
 	for b: Button in tabs:
 		var font := b.get_theme_color("font_color")
 		var border := (b.get_theme_stylebox("normal") as StyleBoxFlat).border_color
-		if b.text == selected:
+		if String(b.name) == selected:
 			seen += 1
 			_check("%s: the selected tab \"%s\" is %s" % [what, b.text, who], _same(font, want) and _same(border, want), "text %s, border %s" % [font, border])
 		else:
 			_check("%s: the tab \"%s\" is not %s" % [what, b.text, who], not _same(font, want) and not _same(border, want), "text %s, border %s" % [font, border])
 	_check("%s: one tab is selected" % what, seen == 1, str(seen))
+
+
+## Step 11: the hangar's tab buttons read what the pilot should see, and each one opens
+## the tab with the key the code uses (the HUD reads that key from Hangar.tab).
+func _check_hangar_tabs() -> void:
+	var hud := get_tree().root.find_child("Hud", true, false) as Hud
+	if hud == null or hud.hangar == null:
+		_check("the hangar exists for the tab names (--force-hud, a pilot)", false)
+		return
+	var shown := ["Ships", "Ship Module", "Pilot Gear", "Kits"]
+	var keys := ["Ships", "Modules", "Gear", "Kits"]
+	var buttons: Array[Button] = hud.hangar._tab_buttons
+	_check("the hangar has four tab buttons", buttons.size() == 4, str(buttons.size()))
+	if buttons.size() != 4:
+		return
+	for i in 4:
+		var b: Button = buttons[i]
+		_check("hangar tab button %d reads \"%s\"" % [i + 1, shown[i]], b.text == shown[i], "text '%s'" % b.text)
+		b.pressed.emit()
+		_check("pressing \"%s\" opens the tab with the key \"%s\"" % [shown[i], keys[i]], hud.hangar.tab == keys[i], "tab '%s'" % hud.hangar.tab)
+	hud.hangar._set_tab("Ships")
 
 
 ## Is start screen `screen` highlighted in colour `want`? Its chosen difficulty button

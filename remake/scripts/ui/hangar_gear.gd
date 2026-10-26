@@ -1,9 +1,10 @@
 class_name HangarGear
 extends RefCounted
-## WHAT THIS IS: the Gear tab of the hangar, and the row of the pilot's 6
-## gear slots at the bottom of the hangar. Gear is equipment for the pilot
-## (not the ship): a flight suit, helmet, stick, cockpit layout, chair and
-## implant. It stays with the pilot when their ship is destroyed.
+## WHAT THIS IS: the Gear tab of the hangar (its button reads "Pilot Gear"),
+## and the row of the pilot's 6 gear slots at the bottom of the hangar. Gear
+## is equipment for the pilot (not the ship): a flight suit, helmet, stick,
+## cockpit layout, chair and implant. It stays with the pilot when their ship
+## is destroyed.
 ##
 ## HOW IT WORKS: build() makes one heading per gear category
 ## (Items.CATEGORIES) with a grid of that category's items under it, 4

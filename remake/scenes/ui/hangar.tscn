@@ -71,14 +71,14 @@ custom_minimum_size = Vector2(110, 32)
 layout_mode = 2
 focus_mode = 0
 mouse_filter = 0
-text = "Modules"
+text = "Ship Module"
 
 [node name="Gear" type="Button" parent="Col/Tabs"]
 custom_minimum_size = Vector2(110, 32)
 layout_mode = 2
 focus_mode = 0
 mouse_filter = 0
-text = "Gear"
+text = "Pilot Gear"
 
 [node name="Kits" type="Button" parent="Col/Tabs"]
 custom_minimum_size = Vector2(110, 32)
