@@ -40,8 +40,7 @@ extends Control
 ## Game.choose_team(), which also remembers the pick for the next run. The row
 ## starts on the team Game holds: the one last picked on this computer
 ## (Game.use_remembered_team(), called here), Aurelian the first time, or the team
-## the game was launched with (--team). The Pilot card's sentence about the
-## computer Admiral names the chosen team. The screen's highlight colour follows
+## the game was launched with (--team). The screen's highlight colour follows
 ## the pick: _use_team_accent() makes the theme again with Aurelian's amber or
 ## Vhorr's red (Palette.accent()), so the chosen buttons, the two seat buttons and
 ## the top line change colour the moment a team button is pressed. (The two team
@@ -82,9 +81,6 @@ const TEAM_BLURBS := {
 var _team_buttons := {}
 ## The chosen team's description, under its buttons.
 var _team_blurb: Label = null
-## The Pilot card's text as the scene has it (it names Aurelian as the computer
-## Admiral's team); _show_team() puts the other team's name into a copy.
-var _pilot_text := ""
 
 
 ## Called once when the node joins the scene: take up the difficulty and the team
@@ -221,7 +217,6 @@ func _build_team() -> void:
 		col.move_child(node, at)
 		at += 1
 	_wide_texts.append(_team_blurb)
-	_pilot_text = _seat_texts[1].text
 	# Step 2: one toggle button per team, in the team's colour. The chosen one
 	# shows pressed (a box in the team's colour).
 	for side: int in [Rules.HALCYON, Rules.CINDER]:
@@ -256,8 +251,7 @@ func _choose_team(side: int) -> void:
 
 
 ## Show the team in Game.human_team as chosen: its button pressed, the other not,
-## its description under the row, and the Pilot card naming it as the team the
-## computer Admiral commands. If the game was launched with an unknown --team
+## its description under the row. If the game was launched with an unknown --team
 ## (Game.team_error), say so instead: the match would refuse to start, so both
 ## seat buttons wait too (a team button clears the error, and this runs again).
 func _show_team() -> void:
@@ -268,7 +262,6 @@ func _show_team() -> void:
 		_team_blurb.text = "The launch option --team was not understood: %s. Pick a team above before you choose a seat." % Game.team_error
 	else:
 		_team_blurb.text = String(TEAM_BLURBS[Game.human_team])
-	_seat_texts[1].text = _pilot_text.replace("commands Aurelian.", "commands %s." % Rules.TEAM_DISPLAY[Game.human_team])
 
 
 ## Enable the two seat buttons, unless a launch option was not understood (an
