@@ -20,11 +20,11 @@ extends RefCounted
 ##                   "fac:<facility>". A tech id (from tech.gd) means "needs
 ##                   that research AND the facility for this hull's size";
 ##                   "fac:corvette" means "needs the Corvette Facility".
-##     blurb         the description shown in the hangar (read it through
-##                   blurb())
-##     blurb_removed only on the hulls whose blurb names a damage modifier:
-##                   the description in words that do not, shown instead
-##                   while the damage modifiers are removed (blurb())
+##     blurb         the short text on the hull's card in the hangar, 2 to 5
+##                   words (read it through blurb())
+##     blurb_removed only on some hulls: the text shown instead of the blurb
+##                   while the damage modifiers are removed (blurb()); it
+##                   reads the same as the blurb
 ##   Defence:
 ##     hull          hit points of the hull; at 0 the ship is destroyed
 ##     shield        shield points, the total over the 4 shield zones
@@ -109,7 +109,7 @@ const HULLS := {
 	# strike craft. Its Ping shows hidden enemies.
 	"scout": {
 		"label": "Scout", "size": 0, "price": 0.0, "unlock": "",
-		"blurb": "Free. Fastest ship with the widest vision; hunts wards and spots for the team.",
+		"blurb": "Fastest ship, widest vision",
 		"hull": 70.0, "shield": 120.0, "shield_regen": 16.0, "hull_resist": 0.0, "shield_resist": 0.0,
 		"energy": 100.0, "energy_regen": 30.0,
 		"accel": 600.0, "reverse": 380.0, "strafe": 440.0, "max": 720.0, "turn": 3.6, "turn_bleed": 0.04,
@@ -124,8 +124,8 @@ const HULLS := {
 	# only while the damage modifiers are kept).
 	"fighter": {
 		"label": "Fighter", "size": 0, "price": 150.0, "unlock": "",
-		"blurb": "Agile dogfighter. +25% damage against small ships.",
-		"blurb_removed": "Agile all-round dogfighter.",
+		"blurb": "Agile dogfighter",
+		"blurb_removed": "Agile dogfighter",
 		"hull": 100.0, "shield": 200.0, "shield_regen": 18.0, "hull_resist": 0.0, "shield_resist": 0.0,
 		"energy": 100.0, "energy_regen": 26.0,
 		"accel": 540.0, "reverse": 360.0, "strafe": 420.0, "max": 640.0, "turn": 3.2, "turn_bleed": 0.05,
@@ -138,8 +138,8 @@ const HULLS := {
 	# Lance Fighter (small): a beam fighter, unlocked by Lance Beams research.
 	"lance": {
 		"label": "Lance Fighter", "size": 0, "price": 300.0, "unlock": "lanceBeams",
-		"blurb": "Beam fighter that melts corvettes. Hold the beam on target.",
-		"blurb_removed": "Beam fighter. Hold the beam on target.",
+		"blurb": "Heavy Strike Craft",
+		"blurb_removed": "Heavy Strike Craft",
 		"hull": 110.0, "shield": 220.0, "shield_regen": 18.0, "hull_resist": 0.05, "shield_resist": 0.0,
 		"energy": 120.0, "energy_regen": 32.0,
 		"accel": 480.0, "reverse": 330.0, "strafe": 360.0, "max": 600.0, "turn": 2.9, "turn_bleed": 0.07,
@@ -153,8 +153,8 @@ const HULLS := {
 	# targets, unlocked by Fusion Bombs research.
 	"bomber": {
 		"label": "Bomber", "size": 0, "price": 350.0, "unlock": "fusionBombs",
-		"blurb": "Slow torpedo ship. Plan attack runs on big ships, turrets and motherships.",
-		"blurb_removed": "Slow torpedo ship without a booster. Plan your attack runs.",
+		"blurb": "Slow torpedo ship",
+		"blurb_removed": "Slow torpedo ship",
 		"hull": 170.0, "shield": 240.0, "shield_regen": 16.0, "hull_resist": 0.1, "shield_resist": 0.0,
 		"energy": 120.0, "energy_regen": 22.0,
 		"accel": 220.0, "reverse": 150.0, "strafe": 100.0, "max": 400.0, "turn": 1.15, "turn_bleed": 0.22,
@@ -168,7 +168,7 @@ const HULLS := {
 	# Corvette Facility. It carries 2 repair drones.
 	"logistics": {
 		"label": "Logistics Corvette", "size": 1, "price": 500.0, "unlock": "fac:corvette",
-		"blurb": "Repair corvette. Two repair drones heal allies, repair bays and the mothership (nothing heals a turret); weak guns.",
+		"blurb": "Repair corvette",
 		"hull": 380.0, "shield": 420.0, "shield_regen": 22.0, "hull_resist": 0.1, "shield_resist": 0.0,
 		"energy": 150.0, "energy_regen": 22.0,
 		"accel": 250.0, "reverse": 190.0, "strafe": 155.0, "max": 350.0, "turn": 1.55, "turn_bleed": 0.12,
@@ -183,8 +183,8 @@ const HULLS := {
 	# unlocked by Command Systems research.
 	"support": {
 		"label": "Support Corvette", "size": 1, "price": 550.0, "unlock": "commandSystems",
-		"blurb": "Command corvette. Big vision, buffs nearby allies, marks targets for bombers.",
-		"blurb_removed": "Command corvette. Big vision, buffs nearby allies, marks enemy ships.",
+		"blurb": "Command corvette",
+		"blurb_removed": "Command corvette",
 		"hull": 300.0, "shield": 500.0, "shield_regen": 26.0, "hull_resist": 0.05, "shield_resist": 0.05,
 		"energy": 180.0, "energy_regen": 30.0,
 		"accel": 290.0, "reverse": 210.0, "strafe": 200.0, "max": 430.0, "turn": 1.9, "turn_bleed": 0.1,
@@ -199,8 +199,8 @@ const HULLS := {
 	# building the Frigate Facility.
 	"flak": {
 		"label": "Flak Frigate", "size": 2, "price": 1100.0, "unlock": "fac:frigate",
-		"blurb": "Lane anchor. Flak battery plus two automatic point-defense guns shred small craft.",
-		"blurb_removed": "Lane anchor. Flak battery plus two automatic point-defense guns.",
+		"blurb": "Flak lane anchor",
+		"blurb_removed": "Flak lane anchor",
 		"hull": 1000.0, "shield": 900.0, "shield_regen": 30.0, "hull_resist": 0.15, "shield_resist": 0.05,
 		"energy": 200.0, "energy_regen": 25.0,
 		"accel": 125.0, "reverse": 95.0, "strafe": 52.0, "max": 250.0, "turn": 0.78, "turn_bleed": 0.36,
@@ -218,8 +218,8 @@ const HULLS := {
 	# unlocked by Ion Cannons research.
 	"ion": {
 		"label": "Ion Frigate", "size": 2, "price": 1250.0, "unlock": "ionCannons",
-		"blurb": "Forward ion beam that cuts frigates, turrets and motherships. Point the hull to aim.",
-		"blurb_removed": "Forward ion beam, fired in bursts. Point the hull to aim.",
+		"blurb": "Ion beam frigate",
+		"blurb_removed": "Ion beam frigate",
 		"hull": 850.0, "shield": 1000.0, "shield_regen": 30.0, "hull_resist": 0.12, "shield_resist": 0.05,
 		"energy": 220.0, "energy_regen": 30.0,
 		"accel": 135.0, "reverse": 100.0, "strafe": 60.0, "max": 260.0, "turn": 0.85, "turn_bleed": 0.34,
@@ -236,7 +236,7 @@ const HULLS := {
 	# unlocked by Destroyer Chassis research.
 	"destroyer": {
 		"label": "Destroyer", "size": 3, "price": 2200.0, "unlock": "destroyerChassis",
-		"blurb": "Capital ship. Two heavy cannon turrets, point defense and flak. Its shells break asteroids.",
+		"blurb": "Heavy-gun capital ship",
 		"hull": 2400.0, "shield": 1800.0, "shield_regen": 45.0, "hull_resist": 0.2, "shield_resist": 0.08,
 		"energy": 300.0, "energy_regen": 35.0,
 		"accel": 70.0, "reverse": 50.0, "strafe": 25.0, "max": 175.0, "turn": 0.45, "turn_bleed": 0.4,
@@ -257,7 +257,7 @@ const HULLS := {
 	# by Battlecruiser Chassis research.
 	"battlecruiser": {
 		"label": "Battlecruiser", "size": 3, "price": 3800.0, "unlock": "battlecruiserChassis",
-		"blurb": "The heaviest hull. Twin ion turrets, a heavy cannon, flak and point defense all round.",
+		"blurb": "The heaviest hull",
 		"hull": 4200.0, "shield": 3000.0, "shield_regen": 60.0, "hull_resist": 0.25, "shield_resist": 0.1,
 		"energy": 400.0, "energy_regen": 40.0,
 		"accel": 55.0, "reverse": 40.0, "strafe": 18.0, "max": 150.0, "turn": 0.32, "turn_bleed": 0.45,
@@ -292,9 +292,9 @@ static func size_of(id: String) -> int:
 	return int(HULLS[id]["size"])
 
 
-## The description of hull `id` that players read in the hangar: its
-## "blurb_removed" while the damage modifiers are removed and the hull has
-## one, else its "blurb". HangarShips uses it.
+## The short text of hull `id` that players read on its card in the hangar:
+## its "blurb_removed" while the damage modifiers are removed and the hull
+## has one, else its "blurb". HangarShips uses it.
 static func blurb(id: String) -> String:
 	var d: Dictionary = HULLS[id]
 	if Rules.damage_modifiers_removed() and d.has("blurb_removed"):
