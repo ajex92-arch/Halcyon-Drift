@@ -139,6 +139,13 @@ and in every match with no human seat (every test and determinism run) the match
   colour of the HUD, the tabs, a card and the start screen for each team; `tests/team_shots.gd` takes pictures of a real
   match on the chosen team (the open hangar, the Admiral board, the start screen).
 
+## The start screen's short texts (user test fork)
+
+| what | where | plays differently |
+|---|---|---|
+| The start screen's texts: the rules and each seat card keep only their first sentence; the controls line keeps the mouse, WASD, dock, hangar, board and centre keys and ends with "Press H for keybindings."; the Pilot text no longer names the computer Admiral's team, so the code that put the team's name into it is gone | `scenes/ui/start_screen.tscn` (the Rules, Admiral and Pilot Body and Controls labels), `StartScreen._build_team` and `_show_team` | nothing in a match: text only (det identical) |
+| The start screen's card drawn at 75% of its size, the layout unchanged (the card is made at full size): the whole card, the title, texts, rows, seat cards and buttons, with the cover still filling the window | `StartScreen.CARD_SCALE` (0.75), `StartScreen._layout()` (the Scroll is scaled by it and sized to the window divided by it) | nothing in a match: drawing only (det -Full identical) |
+
 ## Lane pilots farm minions
 
 Not a variant key and not a setting: a new step in the lane pilots' thinking that is always on in this build, with

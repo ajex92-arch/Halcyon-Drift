@@ -127,6 +127,7 @@ Vhorr is 12 AI pilots and an AI Admiral unless the human picks Vhorr, then the
 human takes that seat and Aurelian is all AI. Either way the other team is all
 computer, the difficulty's income multiplier goes to it (A7), and a spectator
 (`--all-ai`) has no team.
+The start screen's texts are short: the rules and each seat card say only their first sentence, and the controls line names the mouse, WASD, dock, hangar, board and centre keys and ends with "Press H for keybindings" (the full list is in the in-game help panel). The whole card is drawn at 75% of its layout size (one scale, `StartScreen.CARD_SCALE`).
 
 **Rules of the match.** The start screen offers no choice of
 rules, and no text asks the player for one. Every match plays the standard
