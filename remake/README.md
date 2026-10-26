@@ -24,13 +24,10 @@ godot --path remake
 The start screen asks you to choose a seat, and the choice is locked for the
 match:
 
-- **Admiral**: spend the team treasury on mining drones, turrets, repair
-  bays, wards, the Homeworld 2 style research board and mothership
-  upgrades. You can also place the rally waypoint, move the mothership from
-  20:00 and use Fleet Command late on. 12 AI pilots fly for you.
-- **Pilot**: buy a ship, modules, pilot gear and repair kits with your own
-  credits, then hold your lane, push turrets with your minions and break the
-  enemy mothership. An AI Admiral commands.
+- **Admiral**: spend the team treasury. You can launch a ship of your own.
+- **Pilot**: buy a ship, modules and pilot gear with your own credits; earn
+  them from minion last hits, kills, assists, jungle derelicts and your share
+  of every ore delivery.
 
 Press **H** in game for the full how-to-play, and **P** or **Esc** for the pause
 menu (resume, how to play, restart the match, back to the start screen, full
