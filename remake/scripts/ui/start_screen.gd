@@ -54,6 +54,12 @@ extends Control
 ## Sent once the player picks a seat: role is "admiral" or "pilot".
 signal chosen(role: String)
 
+## The whole card is drawn at this fraction of its size. Everything in it is laid
+## out at full size, and Scroll, which holds the card, is scaled down by this one
+## number (see _layout()), so the fonts, gaps, buttons and the card's own size all
+## shrink together and the layout keeps its shape.
+const CARD_SCALE := 0.75
+
 ## The main card (its width follows the window, up to about 1030 pixels).
 @onready var _card: PanelContainer = $Scroll/Center/Card
 ## The wrapped texts that run across the whole card: the rules and the
@@ -275,8 +281,11 @@ func _refresh_seats() -> void:
 	$Scroll/Center/Card/Col/Seats/Pilot/Col/Pick.disabled = blocked
 
 
-## Fit the card to the window: w = the window width minus 80 pixels, but at
-## most 980. (The card comes out 52 pixels wider than w, with its padding and
+## Fit the card to the window. The layout is made at full size: the window size
+## is divided by CARD_SCALE, Scroll is sized to that and then drawn scaled down,
+## so the card is drawn at CARD_SCALE of its layout size, centred, with the
+## cover behind it still filling the window. w = that full width minus 80
+## pixels, but at most 980. (The card comes out 52 pixels wider than w, with its padding and
 ## the seat cards' gap, and a scroll bar can take 6 more: 80 leaves the
 ## card 10 pixels from each side of the window.) Then give every wrapping
 ## label a fixed width (UiKit.pin_width),
@@ -284,7 +293,13 @@ func _refresh_seats() -> void:
 ## width: text inside a seat card gets (w - 74) / 2 pixels (half the card,
 ## after padding and the gap between the cards), all other text w - 46.
 func _layout() -> void:
-	var w := minf(980.0, size.x - 80.0)
+	var full := size / CARD_SCALE
+	var scroll: ScrollContainer = $Scroll
+	scroll.anchor_right = 0.0
+	scroll.anchor_bottom = 0.0
+	scroll.scale = Vector2.ONE * CARD_SCALE
+	scroll.size = full
+	var w := minf(980.0, full.x - 80.0)
 	_card.custom_minimum_size = Vector2(w, 0)
 	for l in _wide_texts:
 		UiKit.pin_width(l, w - 46.0)
