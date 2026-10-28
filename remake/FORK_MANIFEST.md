@@ -190,6 +190,19 @@ plays exactly as before (det_check -Full identical). `docs/PROGRESS.md` has the 
 | A hit flashes the outline and leaves the fill alone: for the same 0.09 s the line turns toward white and is drawn thicker (pilot ships of both teams, minions, drones, wards, turrets, repair bays, derelict camps, snub fighters and both motherships; not the pilot extractor of the `pilot_mining:extractor` variant, which draws itself) | `ShipVisual._draw_hull`, `UnitVisual._poly`, `UnitVisual._draw_mothership`, `CinderPaint.draw_shape`, `Palette.hit_edge()` and `hit_width()` | `Palette.HIT_FLASH` 0.8, `HIT_FLASH_MOTHER` 0.4, `HIT_WIDTH_GAIN` 1.2 | no |
 | The lane and node names on the map are never taller than about 60 screen pixels: each is drawn at the smaller of its old size (180 and 150 world units) and the size that is 60 pixels tall at the camera's zoom | `MapDecor._process` and `_draw_names` (the names have a child node of their own, so only they are redrawn when their size changes) | `MapDecor.LABEL_MAX_PX` 60 | no |
 
+
+## Torpedo look (user test fork)
+
+Drawing only: not a variant key and not a setting. How a torpedo in flight is drawn is fixed in the code, and a match plays
+exactly as before (det_check -Full identical). `docs/DESIGN.md` ("Torpedo look") and `docs/PROGRESS.md` have the details and
+the checks.
+
+| what | where | the numbers | plays differently |
+|---|---|---|---|
+| Every torpedo in flight (the Bomber's, the Light Bomber's and the torpedo turret's: one drawing for all three) is a spindle in its team's bolt colour: a faint plume behind it, a dart-shaped hull with its nose leading, a bar of tail fins, and a motor dot on top that is the colour pulled toward white and beats with the match clock (no random number; it stops in a pause) | `ProjectilesDraw._draw_torpedo()`, called from the torpedo arm of `ProjectilesDraw.draw_all()`, which works the beat out once per frame | r = the round's radius, never under 3 screen pixels; plume from 2.2 r to 7.2 r behind it at 0.3 alpha; hull 4 r long and 1.6 r wide at the shoulder; fin bar 2.6 r across at 0.85 alpha; motor dot 0.55 r times 0.8 to 1.2 (14 radians a second), pulled 60% toward white; 4 drawing commands (before: 2) | no |
+
+The pictures and draw-call line of the test branch's `tests/bomber_shots.gd` (`torp_0` and `torp_1`) are not part of this build: that test file belongs to the bomber's torpedo run item, which is not carried.
+
 ## A simpler hangar (user test fork)
 
 Interface only: not a variant key and not a setting. What the pilot reads in the hangar is fixed in the code, and a match

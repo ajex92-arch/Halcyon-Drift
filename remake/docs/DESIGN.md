@@ -393,6 +393,19 @@ particles. Asteroid collisions bump (move_and_slide) and deal forgiving
 damage: none below 180 u/s impact speed, then (impact − 180) × 0.12 × size
 factor to hull (shields absorb first).
 
+**Torpedo look** (user test fork, T-116; drawing only). Every torpedo in flight (the Bomber's, the Light Bomber's and the
+torpedo turret's) is drawn as a small dart instead of a dot with a tail: a pointed hull with its nose leading, a bar of tail
+fins across the back, a motor dot at the tail in a lighter, nearly white shade of the team's colour that beats a little
+about twice a second, and a faint line (the plume) behind it. It is cream for the Aurelian and coral for the Vhorr, the same
+colours as their bolts and shells. All three torpedoes share one drawing, sized by the round's radius but never under 3 screen
+pixels, so at the start zoom (6,000 world units across) they look the same: a dart about 12 pixels long and 5 wide at the
+shoulder, a fin bar about 8 pixels across and a plume about 15 pixels long. Zoomed right in (1,100 units across on a
+1,920-pixel screen) the Bomber's torpedo is about 49 pixels long and 20 wide with a 32-pixel fin bar and a 61-pixel plume (the
+Light Bomber's and the turret's torpedoes are 42 and 56 pixels long). It costs four drawing commands a torpedo instead of two.
+The beat follows the match clock, so it stops in a pause; nothing is random, nothing is added to a round, and a match plays
+exactly as before (det -Full identical). Not built yet: the dimmer "not armed yet" look and a bigger size floor for the
+Bomber's torpedo, because no round knows whether it is armed.
+
 **Specials** (G or right mouse): Scout Ping (reveal radius 4,500 through
 asteroids for 3 s; +EMP with Scout EMP research), Fighter Snap Turn,
 Lance Overload, Bomber Focus Shot, Logistics Emergency Repair pulse,
