@@ -9,8 +9,9 @@ extends RefCounted
 ## itself to draw_all(). We work out the part of the map the camera shows
 ## (plus a 200 world-unit margin) and skip rounds outside it. Enemy rounds
 ## in fog the viewing team can't see are skipped too; our own are always
-## drawn. Each round is a short streak pointing back along its flight:
-##   torpedo: a dot with a faint tail;
+## drawn. Each round is drawn along its flight:
+##   torpedo: a small dart with a bar of tail fins, a hot motor dot and a
+##            faint plume behind it (4 drawing commands);
 ##   shell:   a thick streak;
 ##   flak:    a short streak;
 ##   others (bolts, point defense): a thin streak.
@@ -21,6 +22,13 @@ extends RefCounted
 ## Sizes are multiplied by "px" (one screen pixel in world units, which
 ## depends on the camera zoom), so streaks keep the same size on screen at
 ## any zoom.
+##
+## A torpedo's drawing is sized by its radius, but the radius used is never
+## under 3 screen pixels, so the picture is never smaller than the hit circle
+## that point defense and flak shoot at. At the start zoom that floor rules, and
+## all torpedoes are the same size. The motor dot beats about twice a second:
+## the beat comes from the match clock alone, nothing random, so every
+## torpedo beats together and the beat stops while the match is paused.
 ##
 ## WHO USES IT: only Projectiles._draw().
 
@@ -44,6 +52,9 @@ static func draw_all(proj: Projectiles) -> void:
 	var kind := proj.kind
 	var vel := proj.vel
 	var radius := proj.radius
+	# The torpedo motor's beat (about 0.8 to 1.2): worked out once here, from the
+	# match clock, for every torpedo.
+	var pulse := 1.0 + 0.2 * sin(14.0 * world.time)
 	# Step 2: each live round on screen that the viewer may see.
 	for i in proj.active:
 		if live[i] == 0:
@@ -63,8 +74,7 @@ static func draw_all(proj: Projectiles) -> void:
 		# Step 3: its shape depends on the weapon kind.
 		match k:
 			Rules.W_TORP:
-				proj.draw_circle(p, maxf(radius[i], 3.0 * px), col)
-				proj.draw_line(p, p - dir * 10.0 * px, Palette.with_alpha(col, 0.6), 2.0 * px)
+				_draw_torpedo(proj, p, dir, maxf(radius[i], 3.0 * px), col, px, pulse)
 			Rules.W_SHELL:
 				proj.draw_line(p, p - dir * 16.0 * px, col, 3.0 * px)
 			Rules.W_FLAK:
@@ -83,3 +93,28 @@ static func draw_all(proj: Projectiles) -> void:
 		var col := Palette.SHIELD if int(bm[4]) == Rules.W_ION else Palette.bolt(bt)
 		proj.draw_line(a, b, Palette.with_alpha(col, 0.35), w * 2.5)
 		proj.draw_line(a, b, col, w)
+
+
+## Draw one torpedo on `proj` as a spindle, in four drawing commands (the last
+## one lies on top): a faint plume behind it, a dart-shaped hull, a bar of
+## tail fins and a hot motor dot. `p` is the torpedo's position (the centre of
+## its hit circle), `dir` the unit vector it flies along, `r` its drawn radius
+## (world units), `col` its team's bolt colour, `px` one screen pixel in world
+## units and `pulse` the motor dot's size factor for this frame. Drawing only.
+static func _draw_torpedo(proj: Projectiles, p: Vector2, dir: Vector2, r: float, col: Color, px: float, pulse: float) -> void:
+	# The sideways direction (at right angles to the flight).
+	var side := dir.orthogonal()
+	# Step 1: the plume, a faint line behind the motor.
+	proj.draw_line(p - dir * 2.2 * r, p - dir * 7.2 * r, Palette.with_alpha(col, 0.3), maxf(px, 0.4 * r))
+	# Step 2: the hull, a five-point dart: nose, two shoulders, two tail corners.
+	proj.draw_colored_polygon(PackedVector2Array([
+		p + dir * 2.0 * r,
+		p + dir * 0.6 * r + side * 0.8 * r,
+		p - dir * 2.0 * r + side * 0.45 * r,
+		p - dir * 2.0 * r - side * 0.45 * r,
+		p + dir * 0.6 * r - side * 0.8 * r,
+	]), col)
+	# Step 3: the tail fins, a bar across the flight just ahead of the tail.
+	proj.draw_line(p - dir * 1.6 * r - side * 1.3 * r, p - dir * 1.6 * r + side * 1.3 * r, Palette.with_alpha(col, 0.85), maxf(px, 0.3 * r))
+	# Step 4: the motor, a dot at the tail, pulled 60% toward white, on top.
+	proj.draw_circle(p - dir * 2.2 * r, 0.55 * r * pulse, col.lerp(Color.WHITE, 0.6))
