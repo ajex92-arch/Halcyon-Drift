@@ -1,0 +1,73 @@
+{
+  "format": "halcyon-map",
+  "version": 1,
+  "id": "standard",
+  "name": "Standard map",
+  "size": [40000, 31200],
+  "seed": 4141,
+  "symmetry": "mirror",
+  "lane_partner": {"top": "top", "mid": "mid", "bot": "bot"},
+  "rocks_breakable": true,
+  "motherships": [{"team": 0, "pos": [3600, 15600], "facing_eighths": 0}],
+  "base_clear_radius": 6000,
+  "lanes": [
+    {"id": "top", "label": "Top lane", "half": 900, "points": [[3600, 15600], [8200, 4200], [31800, 4200], [36400, 15600]]},
+    {"id": "mid", "label": "Mid lane", "half": 2700, "points": [[3600, 15600], [16500, 15600], [18800, 14200], [21200, 14200], [23500, 15600], [36400, 15600]]},
+    {"id": "bot", "label": "Bottom lane", "half": 900, "points": [[3600, 15600], [8200, 27000], [31800, 27000], [36400, 15600]]}
+  ],
+  "sites": [],
+  "site_fractions_milli": {"outer": 460, "inner": 380, "inhibitor": 300},
+  "stations": [],
+  "nodes": [
+    {"id": "h_jtop", "name": "Halcyon Top Jungle", "kind": "jungle_team", "lane": "top", "pos": [11000, 9300], "value_milli": 1000, "slots": 1, "gate": "e_05", "slot_dir": [0, -1]},
+    {"id": "h_jbot", "name": "Halcyon Bottom Jungle", "kind": "jungle_team", "lane": "bot", "pos": [11000, 21900], "value_milli": 1000, "slots": 1, "gate": "e_10", "slot_dir": [0, 1]},
+    {"id": "j_top_n", "name": "Top Jungle North", "kind": "jungle_shared", "lane": "top", "pos": [20000, 6600], "value_milli": 1250, "slots": 1, "ore": 6, "gate": "e_04", "slot_dir": [0, -1]},
+    {"id": "j_top_s", "name": "Top Jungle South", "kind": "jungle_shared", "lane": "mid", "pos": [20000, 10000], "value_milli": 1250, "slots": 1, "ore": 6, "gate": "e_04", "slot_dir": [0, 1]},
+    {"id": "j_bot_n", "name": "Bottom Jungle North", "kind": "jungle_shared", "lane": "mid", "pos": [20000, 19700], "value_milli": 1250, "slots": 1, "ore": 6, "gate": "e_09", "slot_dir": [0, -1]},
+    {"id": "j_bot_s", "name": "Bottom Jungle South", "kind": "jungle_shared", "lane": "bot", "pos": [20000, 23300], "value_milli": 1250, "slots": 1, "ore": 6, "gate": "e_09", "slot_dir": [0, 1]}
+  ],
+  "camps": [
+    {"id": "tl_a", "type": "gunship", "quad": "tl", "pos": [9800, 7400]},
+    {"id": "tl_b", "type": "carrier", "quad": "tl", "pos": [13600, 9800]},
+    {"id": "tl_c", "type": "gunship", "quad": "tl", "pos": [16800, 7800]},
+    {"id": "bl_a", "type": "gunship", "quad": "bl", "pos": [9800, 23800]},
+    {"id": "bl_b", "type": "carrier", "quad": "bl", "pos": [13600, 21400]},
+    {"id": "bl_c", "type": "gunship", "quad": "bl", "pos": [16800, 23400]}
+  ],
+  "camps_centre": [
+    {"id": "tc_a", "type": "carrier", "quad": "tc", "pos": [20000, 8300]},
+    {"id": "bc_a", "type": "carrier", "quad": "bc", "pos": [20000, 21500]}
+  ],
+  "camps_extra": [
+    {"id": "tl_d", "type": "carrier", "quad": "tl", "pos": [12000, 11200]},
+    {"id": "bl_d", "type": "carrier", "quad": "bl", "pos": [12000, 20000]}
+  ],
+  "entrances": [
+    {"id": "e_01", "quad": "tl", "lane_pt": [11500, 4200], "inside": [11500, 5600]},
+    {"id": "e_02", "quad": "tl", "lane_pt": [16000, 4200], "inside": [16000, 5600]},
+    {"id": "e_03", "quad": "tl", "lane_pt": [11000, 15600], "inside": [11000, 12400]},
+    {"id": "e_04", "quad": "tl", "lane_pt": [15200, 15600], "inside": [15200, 12400]},
+    {"id": "e_05", "quad": "tl", "lane_pt": [6360, 8760], "inside": [7660, 9280]},
+    {"id": "e_06", "quad": "bl", "lane_pt": [11500, 27000], "inside": [11500, 25600]},
+    {"id": "e_07", "quad": "bl", "lane_pt": [16000, 27000], "inside": [16000, 25600]},
+    {"id": "e_08", "quad": "bl", "lane_pt": [11000, 15600], "inside": [11000, 18800]},
+    {"id": "e_09", "quad": "bl", "lane_pt": [15200, 15600], "inside": [15200, 18800]},
+    {"id": "e_10", "quad": "bl", "lane_pt": [6360, 22440], "inside": [7660, 21920]}
+  ],
+  "cover": [
+    {"id": "jungle_north", "kind": "cloud", "pos": [15300, 6800], "size": [1400, 1000], "rot_deg": 0},
+    {"id": "jungle_inner", "kind": "cloud", "pos": [11400, 11200], "size": [1200, 1000], "rot_deg": 0},
+    {"id": "jungle_south", "kind": "cloud", "pos": [15300, 24400], "size": [1400, 1000], "rot_deg": 0},
+    {"id": "pocket_north_west", "kind": "pocket", "pos": [8200, 9200], "size": [800, 800], "rot_deg": 0},
+    {"id": "pocket_north_mid", "kind": "pocket", "pos": [17800, 9400], "size": [800, 800], "rot_deg": 0},
+    {"id": "pocket_south_west", "kind": "pocket", "pos": [8000, 22000], "size": [800, 800], "rot_deg": 0},
+    {"id": "pocket_south_mid", "kind": "pocket", "pos": [17200, 20600], "size": [800, 800], "rot_deg": 0},
+    {"id": "pocket_edge_north", "kind": "pocket", "pos": [13200, 1100], "size": [800, 1000], "rot_deg": 0},
+    {"id": "pocket_edge_south", "kind": "pocket", "pos": [17000, 30100], "size": [800, 1000], "rot_deg": 0}
+  ],
+  "boss_spots": [],
+  "keep_clear": [],
+  "generate": {"jungle": true, "edge": true, "walls": true, "fill": true},
+  "rocks": [],
+  "rocks_unpaired": []
+}

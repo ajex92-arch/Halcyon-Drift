@@ -80,7 +80,7 @@ const DEFAULT_SECS := 1800.0
 ## The multiplier the probe expects for the enemy team at each difficulty level
 ## (Difficulty in the game). It is written out again here on purpose, so the probe
 ## checks the game's numbers instead of copying them.
-const EXPECTED := {"easy": 0.75, "medium": 1.0, "hard": 1.25, "very_hard": 1.5, "extreme": 2.0}
+const EXPECTED := {"easy": 1.0, "medium": 1.0, "hard": 1.0, "very_hard": 1.5, "extreme": 2.0}
 ## The match minutes at which the fleets and the treasuries are written down.
 const SNAP_MINUTES := [5, 10, 15, 20, 25, 30]
 ## The names of the four size classes of Ships.HULLS (its "size" field, 0 to 3).

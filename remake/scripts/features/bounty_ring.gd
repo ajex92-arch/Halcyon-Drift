@@ -52,5 +52,5 @@ func _draw() -> void:
 			var viewer := director.world.viewer_team
 			if viewer >= 0 and not s.visible_to(viewer):
 				continue
-			draw_arc(s.global_position, RING_RADIUS, 0.0, TAU, 48, gold, 10.0, true)
-			draw_arc(s.global_position, RING_RADIUS * 0.8, 0.0, TAU, 48, Palette.with_alpha(gold, 0.45), 6.0, true)
+			draw_arc(CameraRig.pos(s), RING_RADIUS, 0.0, TAU, 48, gold, 10.0, true)
+			draw_arc(CameraRig.pos(s), RING_RADIUS * 0.8, 0.0, TAU, 48, Palette.with_alpha(gold, 0.45), 6.0, true)

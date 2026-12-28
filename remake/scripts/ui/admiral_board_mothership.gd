@@ -92,7 +92,8 @@ static func refresh(b: AdmiralBoard) -> void:
 static func _status_lines(ts: TeamState, ms: Mothership) -> Array:
 	var lines: Array = []
 	# Step 1: hull and shields (Util.money writes a number with separators).
-	lines.append("Hull %s / %s (%d%%)  ·  shields %s / %s" % [Util.money(ms.hull), Util.money(ms.hull_max), int(ms.hull_frac() * 100.0), Util.money(ms.shields.total()), Util.money(ms.shields.max_total)])
+	var shields := "shields offline" if ms.shields.dark else "shields %s / %s" % [Util.money(ms.shields.total()), Util.money(ms.shields.max_total)]
+	lines.append("Hull %s / %s (%d%%)  ·  %s" % [Util.money(ms.hull), Util.money(ms.hull_max), int(ms.hull_frac() * 100.0), shields])
 	# Step 2: the guns, built-in plus researched.
 	var base_pd := (Structures.MOTHERSHIP["pd_mounts"] as Array).size()
 	var base_cannons := (Structures.MOTHERSHIP["cannon_mounts"] as Array).size()

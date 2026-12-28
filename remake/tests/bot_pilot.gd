@@ -54,6 +54,8 @@ var fails := 0
 ## A remembered number to compare against later (here: the hull before
 ## the repair kit drone starts healing).
 var mark := 0.0
+## With damage_model on: the cockpit's health before the repair kit drone starts.
+var part_mark := 0
 
 
 ## main.gd calls this once, right after the World is built. Stop the minion
@@ -73,7 +75,7 @@ func setup(w: World) -> void:
 	h.buy_kit()
 	# Launch it at a quiet spot, standing still.
 	ship = world.launch(h)
-	ship.global_position = Vector2(9000, 13000)
+	ship.global_position = Vector2(9000, MapLayout.CY)
 	ship.velocity = Vector2.ZERO
 
 
@@ -117,12 +119,13 @@ func _physics_process(dt: float) -> void:
 			ship.velocity = Vector2.ZERO
 			Input.action_press("thrust_forward")
 			_next()
-		# After 1 s of W, the speed along our nose must be over 250.
+		# After 1 s of W, the speed along our nose must be over 200 (the small
+		# craft fly at Rules.SMALL_CRAFT_PACE of their table push, so 0.8 x 250).
 		1:
 			Input.action_press("thrust_forward")
 			if step_t > 1.0:
 				var fwd := ship.velocity.dot(Vector2.from_angle(ship.rotation))
-				_check("W thrusts forward", fwd > 250.0, "forward speed %.0f" % fwd)
+				_check("W thrusts forward", fwd > 200.0, "forward speed %.0f" % fwd)
 				_next()
 		# A: stop on the first frame, then hold "strafe left" for 0.6 s;
 		# the speed toward our left side (port) must be over 100.
@@ -184,24 +187,39 @@ func _physics_process(dt: float) -> void:
 			if step_t > 2.0:
 				_tap("energy_thrusters")
 				_next()
-		# Now energy must go to the engines. Then damage the ship to 40%
-		# hull, remember that hull, and tap R ("use_kit").
+		# Now energy must go to the engines. Then hurt the ship and tap R
+		# ("use_kit"). With damage_model on the hull number is only a picture
+		# of the parts, so the cockpit is hurt to a fifth of its health;
+		# without it the hull is set to 40%.
 		10:
 			if step_t > 0.3:
 				_check("3 routes energy to engines", ship.energy.mode == Rules.ENERGY_THRUSTERS, Rules.ENERGY_NAMES[ship.energy.mode])
-				ship.hull = ship.hull_max * 0.4
+				if ship.by_function:
+					ship.parts.hp[ship.parts.cockpit] = int(ship.parts.rows[ship.parts.cockpit]["hp_max"]) / 5
+					ship.follow_meter()
+					part_mark = ship.parts.hp[ship.parts.cockpit]
+				else:
+					ship.hull = ship.hull_max * 0.4
 				mark = ship.hull
 				_tap("use_kit")
 				_next()
 		# On the tick just after 0.3 s: one repair kit drone must be flying.
-		# After 5 s it must have healed more than 15 hull. Then put the
+		# After 5 s it must have healed: without damage_model more than 15
+		# hull; with it the cockpit, by what one kit drone does in 5 s (a tenth
+		# less for its start), and the ship's function with it. Then put the
 		# ship, still, just in front of our mothership's nose (its half
 		# length + 300 world units from its centre) so it can dock.
 		11:
 			if step_t > 0.3 and step_t <= 0.3 + dt:
 				_check("R launches a repair kit drone", ship.kit_drones.size() == 1, "kits left %d" % world.human.kit_count())
 			if step_t > 5.0:
-				_check("kit drone heals", ship.hull > mark + 15.0, "+%.0f" % (ship.hull - mark))
+				if ship.by_function:
+					var top := int(ship.parts.rows[ship.parts.cockpit]["hp_max"])
+					var want := int(0.9 * 0.5 * float(top) * 5.0 * float(RepairData.KIT_RATE_PCT) / 100.0 / float(RepairData.PART_S[0]))
+					var got := ship.parts.hp[ship.parts.cockpit] - part_mark
+					_check("kit drone heals", want > 0 and got >= want and ship.hull > mark, "cockpit +%d of %d (at least %d), hull %.0f -> %.0f" % [got, top, want, mark, ship.hull])
+				else:
+					_check("kit drone heals", ship.hull > mark + 15.0, "+%.0f" % (ship.hull - mark))
 				var ms := world.mothership(0)
 				ship.global_position = ms.global_position + Vector2.from_angle(ms.rotation) * (ms.half_len + 300.0)
 				ship.velocity = Vector2.ZERO

@@ -33,7 +33,11 @@ extends RefCounted
 ##   - farm_target() finds an enemy minion near our wave's front minion
 ##     (within FARM_RADIUS of it) to fly out to and shoot when nothing else
 ##     is in range. It scores minions with minion_score(), the same score
-##     pick_target() uses, so a minion about to die is the best pick.
+##     pick_target() uses, so a minion about to die is the best pick. It
+##     leaves alone any minion within the enemy mothership's gun reach (the
+##     Ion lance's reach plus MOTHERSHIP_MARGIN, from its hull), so a pilot
+##     that follows a minion fight toward the enemy base stops at the edge of
+##     the mothership's guns.
 ##   - All four pass over the one unit that PilotCombat gave up on because
 ##     it stayed hidden behind rocks (PilotAI.skip_id), for 6 seconds.
 ##   - main_reach(), engage_range() and standoff() are plain calculations
@@ -46,7 +50,9 @@ extends RefCounted
 ## World.push_weight_hooks, and asks the asteroid field
 ## (AsteroidField.segment_blocked) whether a rock blocks the line to a
 ## candidate (pick_target, prey, farm_target). It reads how hurt a pilot is
-## from Unit.total_frac() (pick_target, prey).
+## from Unit.total_frac() (pick_target, prey), and the Ion lance's reach from
+## the weapon table (Weapons.reach) and the distance to the enemy
+## mothership's hull from Mothership.hull_dist (farm_target).
 ##
 ## Words used here:
 ##   tanking   our minions stand in an enemy turret's range, so it shoots
@@ -76,15 +82,29 @@ const LEASH := [3200.0, 2400.0, 0.0, 0.0]
 ## at its station. A tuning knob: more sends the pilots further up the lane
 ## after minions; less keeps them closer to the front.
 const FARM_RADIUS := 1500.0
+## A safety margin (world units) added to the longest reach of the enemy
+## mothership's guns, the Ion lance (Weapons "ms_ion", 2,600). A minion
+## closer to the mothership's hull than that sum is not worth farming: the
+## pilot would have to fly into the mothership's guns to shoot it. The margin
+## keeps a pilot that drifts a little while it fires outside the guns too.
+const MOTHERSHIP_MARGIN := 250.0
 ## How much better (lower score) the pilot we are shooting now counts than
 ## any other target: a new pilot has to beat it by this much before we
 ## swap. A tuning knob: more makes pilots finish duels, less makes them
 ## swap more.
 const STICK_BONUS := 250.0
+## How much worse (higher score) a target outside every main arc of a ship of the line scores than one
+## inside an arc. A tuning knob: more makes the captain pick targets it can already shoot.
+const ARC_PENALTY := 600.0
 ## The pilot we are shooting now stays a candidate out to this many times
 ## the search range (so a step back or a dodge doesn't end the duel). A
 ## tuning knob.
 const STICK_RANGE := 1.3
+## How much better (lower score) a drone with a full hold scores than an empty
+## one, on top of the flat 200 every drone already gets; scaled by how full the
+## hold is (drone_ore_pull). A tuning knob: more sends the pilots after the drones
+## that hold the most ore; 0 rates every drone the same.
+const DRONE_ORE_PULL := 200.0
 
 ## The pilot brain this part belongs to (we read its state and world, and
 ## set its lock_target). It is reached through a weak link: see `_ai_ref`.
@@ -102,6 +122,12 @@ var _ai_ref: WeakRef
 ## nearby units fast) fills with nearby units. PilotSenses has its own, so
 ## asking it questions while we walk through this list is safe.
 var _scratch: Array = []
+## The big ship whose part this pilot is aiming at (the parts build, see part_delta()), or null.
+var part_unit: Unit = null
+## The number of that part in the ship's parts (-1 = none: aim at the middle).
+var part_idx := -1
+## The match tick (World.tick_count) until which the choice is held.
+var part_until := -1
 
 
 ## Remember which brain we belong to.
@@ -110,7 +136,8 @@ func _init(owner: PilotAI) -> void:
 
 
 ## The best enemy within r of us to shoot, or null. Lower score = better.
-## Last hits, weak pilots and drones are juicy; turrets only while our
+## Last hits, weak pilots and drones (more so the more ore a drone holds,
+## drone_ore_pull) are juicy; turrets only while our
 ## minions tank them; an enemy with a rock between it and us (a shot would
 ## hit the rock) scores 700 worse. The pilot we are shooting now (the
 ## brain's target) counts STICK_BONUS better and may be up to STICK_RANGE
@@ -123,7 +150,10 @@ func pick_target(ship: Ship, r: float) -> Unit:
 	var best_s := INF
 	# Ships with big guns for big hulls and structures (they hurt those a lot
 	# while the damage modifiers are kept; this is the AI's choice either way).
-	var heavy_hitter := ship.hull_id in ["bomber", "ion", "destroyer", "battlecruiser", "lance"]
+	var heavy_hitter := Ships.has_role(ship.hull_id, "heavy_hitter")
+	# A ship of the line (not a yard crew's) prefers targets inside its main arcs and leaves a small ship
+	# across its bow to its point defence and flak.
+	var line_ship := PilotCombat.is_line(ship, brain.profile)
 	# Are we inside an enemy turret's range ourselves (plus 150)?
 	var me_covered := brain.senses.enemy_turret_at(ship.global_position, ship.team, 150.0) != null
 	# The pilot we are shooting now, if it is still a live ship: it counts
@@ -135,10 +165,10 @@ func pick_target(ship: Ship, r: float) -> Unit:
 	# A bomber in the lane leaves small craft alone: its torpedoes miss them 8
 	# times in 10, and do only x0.35 to them while the damage modifiers are
 	# kept (minions, drones, wards and small pilots).
-	var bomber_lane := ship.hull_id == "bomber" and brain.state == "lane"
+	var bomber_lane := Ships.has_role(ship.hull_id, "torpedo") and brain.state == "lane"
 	var small := ship.is_small()
 	# Feature hook (eff:on): the weapon-aware target score, see EffFeature.
-	var eff_on := world.features.has("eff")
+	var eff_on := FeatureRegistry.active_for(world, ship.team, "eff")
 	var best_adj := 0.0
 	for u: Unit in world.unit_hash.query(ship.global_position, r * STICK_RANGE if stick_on else r, _scratch):
 		# Step 1: only live, visible enemies truly within r (the pilot we
@@ -147,6 +177,9 @@ func pick_target(ship: Ship, r: float) -> Unit:
 		if not u.alive or u.team == ship.team:
 			continue
 		if u.team == Rules.NEUTRAL and brain.state != "jungle":
+			continue
+		# A jungler helping a lane leaves the jungle's monsters alone unless they shoot at it.
+		if u.team == Rules.NEUTRAL and brain.goals.helping_lane and not _shoots_at(u, ship):
 			continue
 		# A target given up on (hidden behind rocks) waits 6 s.
 		if brain.skip_id != 0 and u.get_instance_id() == brain.skip_id and world.time < brain.skip_until:
@@ -166,19 +199,28 @@ func pick_target(ship: Ship, r: float) -> Unit:
 				# (hull and shields together: the hull alone stays at 100%
 				# until the shields are gone).
 				s += 200.0 - (1.0 - u.total_frac()) * 600.0
+				# A pilot that is overloaded or venting cannot fire back: prize it.
+				if u is Ship and (u as Ship).systems_off():
+					s -= float(PilotVentRules.row(brain.profile)["target_bonus"])
 				# Much bigger hulls (2+ size classes up) are a poor match,
 				# unless our weapons are made for them.
 				if u.size_class > ship.size_class + 1 and not heavy_hitter:
 					s += 500.0
 				# Torpedoes are wasted on strike craft (easy to dodge, and x0.35
 				# damage while the damage modifiers are kept).
-				if ship.hull_id == "bomber" and u.size_class == Rules.SIZE_SMALL:
+				if Ships.has_role(ship.hull_id, "torpedo") and u.size_class == Rules.SIZE_SMALL:
 					s += 800.0
 				# Shooting a pilot under their turret makes the turret pick us.
 				# Small and medium ships skip that, unless the pilot is nearly
 				# dead (25% hull or less) and we are healthy (60% or more).
 				if ship.size_class < Rules.SIZE_LARGE and (me_covered or brain.senses.enemy_turret_at(u.global_position, ship.team, 0.0) != null):
 					if u.hull_frac() > 0.25 or ship.hull_frac() < 0.6:
+						continue
+				# A small ship outside every main arc is left to the point defence, the flak and the
+				# other guns, unless it sits in the stern arc with no point defence on it.
+				if line_ship and u.size_class == Rules.SIZE_SMALL and not PilotCombat.in_main_arc(ship, u.global_position):
+					var rel := Util.wrap_angle((u.global_position - ship.global_position).angle() - ship.rotation)
+					if absf(rel) <= PI / 2.0 or PilotCombat.pd_covers(ship, rel):
 						continue
 			Unit.K_MINION:
 				# Minions: see minion_score() (a last hit scores best).
@@ -190,8 +232,18 @@ func pick_target(ship: Ship, r: float) -> Unit:
 				if not tanked and ship.size_class < Rules.SIZE_LARGE:
 					continue
 				s += 300.0 - (500.0 if heavy_hitter else 0.0) - (300.0 if tanked else 0.0)
+			Unit.K_POST:
+				# Defense posts: small and medium ships only shoot one that no
+				# untanked turret guards; heavy hitters score it better.
+				if ship.size_class < Rules.SIZE_LARGE and not brain.senses.post_safe(u, ship.team, false):
+					continue
+				s += 300.0 - (500.0 if heavy_hitter else 0.0)
 			Unit.K_MINING_DRONE:
 				s -= 200.0
+				# A fuller hold is worth more to shoot (the hold is shown to anyone
+				# who looks at the drone).
+				if Rules.drone_ore_steal():
+					s -= drone_ore_pull((u as MiningDrone).cargo, (u as MiningDrone).capacity)
 			Unit.K_WARD:
 				s -= 100.0
 			Unit.K_REPAIR_DRONE:
@@ -203,6 +255,9 @@ func pick_target(ship: Ship, r: float) -> Unit:
 		if eff_on:
 			adj = EffFeature.adjust(ship, u)
 			s += adj
+		# A ship of the line scores a target outside every main arc ARC_PENALTY worse.
+		if line_ship and not PilotCombat.in_main_arc(ship, u.global_position):
+			s += ARC_PENALTY
 		# The pilot we are shooting now counts STICK_BONUS better.
 		if stick_on and u == prev:
 			s -= STICK_BONUS
@@ -222,12 +277,13 @@ func pick_target(ship: Ship, r: float) -> Unit:
 			best = u
 			best_adj = adj
 	# Step 4: the enemy mothership, once we are in range (80% of r from its
-	# hull). It isn't in the spatial hash, so it is checked on its own. Big
+	# hull) and in our sight (TeamState.ms_in_sight). It isn't in the spatial hash, so it is checked on its own. Big
 	# ships and bombers want it much more (+100 instead of +900).
 	var ems := world.mothership(1 - ship.team)
 	# (ms:nosmall: small non-bomber ships leave the mothership alone.)
-	if ems != null and ems.alive and ems.hull_dist(ship.global_position) < r * 0.8 and not (world.features.has("ms") and MsNosmallFeature.skips(ship)):
-		var s2 := ems.hull_dist(ship.global_position) + (100.0 if ship.size_class >= Rules.SIZE_LARGE or ship.hull_id == "bomber" else 900.0)
+	# (Not while it is the unit we have just given up: PilotAI.skip_id; and only while our team sees it: TeamState.ms_in_sight.)
+	if ems != null and ems.alive and world.teams[ship.team].ms_in_sight(ems) and not (brain.skip_id != 0 and ems.get_instance_id() == brain.skip_id and world.time < brain.skip_until) and ems.hull_dist(ship.global_position) < r * 0.8 and not (FeatureRegistry.active_for(world, ship.team, "ms") and MsNosmallFeature.skips(ship)):
+		var s2 := ems.hull_dist(ship.global_position) + (100.0 if ship.size_class >= Rules.SIZE_LARGE or Ships.has_role(ship.hull_id, "siege") else 900.0)
 		if s2 < best_s:
 			best = ems
 			best_adj = 0.0
@@ -238,15 +294,87 @@ func pick_target(ship: Ship, r: float) -> Unit:
 	return best
 
 
-## A structure worth attacking now (DESIGN A9: push the wave into turrets),
+## How much better (lower score) a drone holding `cargo` ore in a hold of `capacity`
+## scores in pick_target(): 0 for an empty hold (or less), DRONE_ORE_PULL for a full
+## one, in proportion between, and never more than DRONE_ORE_PULL.
+static func drone_ore_pull(cargo: float, capacity: float) -> float:
+	if cargo <= 0.0:
+		return 0.0
+	return DRONE_ORE_PULL * clampf(cargo / maxf(capacity, 1.0), 0.0, 1.0)
+
+
+## Where to aim on `target` instead of its middle: the offset (world units, from the target's middle) of the part a
+## strike craft pilot should shoot at, or Vector2.ZERO to aim at the middle as before. Only a small ship aiming at a
+## big ship that has parts gets one (not the small ships' parts; the capital AI keeps its aim at the unit). The choice is made by PartAim and held
+## for PartAim.HOLD_TICKS ticks, so the aim does not flicker; an offline part is dropped at once.
+func part_delta(ship: Ship, target: Unit) -> Vector2:
+	if target == null or target.parts == null or not target.parts.big or not ship.is_small() or not target.alive:
+		return Vector2.ZERO
+	var world := ai.world
+	var parts: ShipSystems = target.parts
+	var now := world.tick_count
+	if part_unit != target or now >= part_until or parts.is_offline(part_idx):
+		_pick_part(ship, target, parts, now)
+	if part_unit != target or part_idx < 0:
+		return Vector2.ZERO
+	var off: Vector2 = (parts.rows[part_idx] as Dictionary)["off"]
+	return off.rotated(target.rotation)
+
+
+## Score the parts of `target` for pilot `ship` (PartAim) and keep the best one for PartAim.HOLD_TICKS ticks.
+func _pick_part(ship: Ship, target: Unit, parts: ShipSystems, now: int) -> void:
+	var main: WeaponMount = ship.mounts[0] if not ship.mounts.is_empty() else null
+	var strength := 0.0
+	var pierces := false
+	if main != null:
+		var d: Dictionary = main.def
+		# The strength against armour: a weapon's own "strength" (the Lance's bolt), else its
+		# damage, else half its damage a second (a stream beam).
+		if d.has("strength"):
+			strength = float(d["strength"])
+		elif d.has("dmg"):
+			strength = float(d["dmg"])
+		else:
+			strength = float(d.get("dps", 0.0)) * 0.5
+		pierces = int(d.get("pierce", 0)) >= 100
+	var away := target.global_position - ship.global_position
+	var leaving := away.length() > 1.0 and target.velocity.dot(away.normalized()) > PartAim.LEAVING_SPEED
+	var last := part_idx if part_unit == target else -1
+	var cands: Array = []
+	for i in parts.count():
+		var row: Dictionary = parts.rows[i]
+		var off: Vector2 = row["off"]
+		var wp := target.global_position + off.rotated(target.rotation)
+		var sec := int(row["sec"])
+		var a_eff := 0.0
+		if target.armour != null and sec >= 0 and target.armour.a_max[sec] > 0:
+			a_eff = float(target.armour.armour_value) * float(target.armour.a_hp[sec]) / float(target.armour.a_max[sec])
+		var zone := ShipParts.zone_of(off, target.spine_len, target.spine_off)
+		var up := target.shields != null and target.shields.max_total > 0.0 and target.shields.values[zone] > 0.0
+		cands.append({"id": i, "cls": int(row["cls"]), "offline": parts.is_offline(i), "exposed": bool(row["exposed"]),
+			"shield_up": up, "a_eff": a_eff, "friends": parts.friends_on(i, ship.team, ship.uid, now),
+			"dist": ship.global_position.distance_to(wp)})
+	var k := PartAim.choose(cands, leaving, Ships.has_role(ship.hull_id, "torpedo"), strength, pierces, last)
+	part_unit = target
+	part_idx = int((cands[k] as Dictionary)["id"]) if k >= 0 else -1
+	part_until = now + PartAim.HOLD_TICKS
+	if part_idx >= 0:
+		parts.mark_aim(ship.uid, ship.team, part_idx, part_until)
+
+
+## A structure our team can see that is worth attacking now (DESIGN A9: push the wave into turrets),
 ## or null. Either the nearest enemy turret within PUSH_RANGE of our
 ## station whose backdoor protection is off (our minions are within 1,440
 ## of it; the AI wants this whether or not the damage modifiers are kept) and
 ## which our minions are tanking (big ships only need the minions near a PD
 ## turret, which can't hurt them much while the damage modifiers are kept);
-## or else the enemy
+## or else the nearest enemy defense post within PUSH_RANGE of our station
+## with our minions near it and no untanked turret guarding it
+## (PilotSenses.post_safe); or else the enemy
 ## mothership when its hull is within 5,000 of our station and we are a big
-## ship, a bomber, or 3+ of our minions are at its hull.
+## ship, a bomber, or 3+ of our minions are at its hull. (With ms:nosmall,
+## which the standard rules set, the third case never applies: a small ship
+## that is not a bomber does not get the mothership, whatever the minions do.)
 ## Feature hook: when World.push_weight_hooks has functions in it, each
 ## turret that passes the tests gets a score (its distance, changed by
 ## every hook in turn; lower = better, INF = never) and the lowest score
@@ -255,7 +383,10 @@ func push_target(ship: Ship, station: Vector2) -> Unit:
 	var brain := ai
 	var world := brain.world
 	# Not when hurt (below 45% hull), and not in a scout or logistics ship.
-	if ship.hull_frac() < 0.45 or ship.hull_id == "scout" or ship.hull_id == "logistics":
+	if ship.hull_frac() < 0.45 or Ships.has_role(ship.hull_id, "no_hunt"):
+		return null
+	# Nor with under half its guns (HurtRule): it starts nothing. The assault on the mothership still counts.
+	if HurtRule.minds(ship) and HurtRule.weak(ship):
 		return null
 	# Feature hooks that re-score the turrets (usually none).
 	var hooks := world.push_weight_hooks
@@ -267,7 +398,7 @@ func push_target(ship: Ship, station: Vector2) -> Unit:
 	var best: Unit = null
 	var bd := INF if weighted else PUSH_RANGE
 	for t: Turret in world.turrets:
-		if not t.alive or t.team == ship.team or t.team == Rules.NEUTRAL or not t.is_built():
+		if not t.alive or t.team == ship.team or t.team == Rules.NEUTRAL or not t.is_built() or not t.visible_to(ship.team):
 			continue
 		if brain.skip_id != 0 and t.get_instance_id() == brain.skip_id and world.time < brain.skip_until:
 			continue
@@ -294,12 +425,35 @@ func push_target(ship: Ship, station: Vector2) -> Unit:
 		best = t
 	if best != null:
 		return best
-	# Step 2: no turret: the enemy mothership, if it is close enough.
+	# Step 1b: no turret: the nearest enemy defense post that our minions are
+	# near and no untanked turret guards (an unarmed post needs no tanking
+	# itself: its guard does).
+	var post: Unit = null
+	var post_d := PUSH_RANGE
+	for p: DefensePost in world.posts:
+		if not p.alive or p.team == ship.team or not p.visible_to(ship.team):
+			continue
+		if brain.skip_id != 0 and p.get_instance_id() == brain.skip_id and world.time < brain.skip_until:
+			continue
+		var pd := station.distance_to(p.global_position)
+		if pd > post_d:
+			continue
+		if not brain.senses.minions_near(p.global_position, ship.team, TurretData.BACKDOOR_RADIUS * 0.8):
+			continue
+		if not brain.senses.post_safe(p, ship.team, ship.size_class >= Rules.SIZE_LARGE):
+			continue
+		post_d = pd
+		post = p
+	if post != null:
+		return post
+	# Step 2: no turret or post: the enemy mothership, if it is close enough.
 	var ems := world.mothership(1 - ship.team)
-	if ems != null and ems.alive and ems.hull_dist(station) < PUSH_RANGE + 1500.0:
-		if not ship.is_small() or ship.hull_id == "bomber" or brain.senses.minions_at_hull(ems, ship.team, 2500.0) >= 3:
+	if ems != null and brain.skip_id != 0 and ems.get_instance_id() == brain.skip_id and world.time < brain.skip_until:
+		return null
+	if ems != null and ems.alive and ems.visible_to(ship.team) and ems.hull_dist(station) < PUSH_RANGE + 1500.0:
+		if not ship.is_small() or Ships.has_role(ship.hull_id, "siege") or brain.senses.minions_at_hull(ems, ship.team, 2500.0) >= 3:
 			# (ms:nosmall: a small non-bomber ship never pushes the mothership.)
-			if world.features.has("ms") and MsNosmallFeature.skips(ship):
+			if FeatureRegistry.active_for(world, ship.team, "ms") and MsNosmallFeature.skips(ship):
 				return null
 			return ems
 	return null
@@ -326,12 +480,13 @@ func prey(ship: Ship, station: Vector2) -> Unit:
 	# hull, and never in a scout or logistics ship.
 	var si := Rules.size_index(ship.size_class)
 	var seek: float = SEEK[si]
-	if seek <= 0.0 or ship.hull_frac() < 0.5 or ship.hull_id in ["scout", "logistics"]:
+	if seek <= 0.0 or ship.hull_frac() < 0.5 or Ships.has_role(ship.hull_id, "no_hunt"):
 		return null
 	var leash: float = LEASH[si]
 	var best: Unit = null
 	var best_s := INF
-	for u: Unit in brain.world.unit_hash.query(ship.global_position, seek, _scratch):
+	# (World.ship_hash: only the pilot ships, in unit_hash's order; F311.)
+	for u: Unit in brain.world.ship_hash.query(ship.global_position, seek, _scratch):
 		# Step 2: live, visible enemy pilot ships only.
 		if u.kind != Unit.K_SHIP or not u.alive or u.team == ship.team or u.team == Rules.NEUTRAL:
 			continue
@@ -352,7 +507,7 @@ func prey(ship: Ship, station: Vector2) -> Unit:
 		# Match-ups: bombers hunt big hulls; everyone else avoids frigates
 		# and capitals unless they're nearly dead (30% hull or less), since
 		# flak shreds strike craft.
-		if ship.hull_id == "bomber":
+		if Ships.has_role(ship.hull_id, "torpedo"):
 			if u.size_class == Rules.SIZE_SMALL:
 				continue
 			s -= 400.0
@@ -377,18 +532,24 @@ func prey(ship: Ship, station: Vector2) -> Unit:
 
 ## An enemy minion worth flying out to and shooting, or null: a live minion
 ## we can see within FARM_RADIUS of `front` (our wave's front minion). Not
-## one under an enemy turret that our minions are not tanking, not one a
-## rock hides, and not one where the odds are against us (a fight with enemy
-## pilots there would be a bad one). A hurt ship (under half hull), a scout
-## and a logistics ship stay out of it, and a bomber leaves small minions
-## alone, as in pick_target(). Lower score = better: minion_score() from the
-## ship's own position, so a minion about to die wins.
+## one within the enemy mothership's gun reach (the Ion lance's reach plus
+## MOTHERSHIP_MARGIN, measured from its hull), not one under an enemy turret
+## that our minions are not tanking, not one a rock hides, and not one where
+## the odds are against us (a fight with enemy pilots there would be a bad
+## one). A hurt ship (under half hull), a scout and a logistics ship stay out
+## of it, and a bomber leaves small minions alone, as in pick_target(). Lower
+## score = better: minion_score() from the ship's own position, so a minion
+## about to die wins.
 func farm_target(ship: Ship, front: Minion) -> Unit:
 	var brain := ai
 	var world := brain.world
-	if ship.hull_frac() < 0.5 or ship.hull_id == "scout" or ship.hull_id == "logistics":
+	if ship.hull_frac() < 0.5 or Ships.has_role(ship.hull_id, "no_hunt") or (HurtRule.minds(ship) and HurtRule.weak(ship)):
 		return null
-	var heavy_hitter := ship.hull_id in ["bomber", "ion", "destroyer", "battlecruiser", "lance"]
+	var heavy_hitter := Ships.has_role(ship.hull_id, "heavy_hitter")
+	# The enemy mothership's reach: no minion closer to its hull (where the team knows it) than this is farmed.
+	var ems := world.mothership(1 - ship.team)
+	var ts := world.teams[ship.team]
+	var ms_reach := Weapons.reach(Weapons.get_def("ms_ion")) + MOTHERSHIP_MARGIN
 	var best: Unit = null
 	var best_s := INF
 	for m: Minion in world.minions:
@@ -399,14 +560,17 @@ func farm_target(ship: Ship, front: Minion) -> Unit:
 			continue
 		if brain.skip_id != 0 and m.get_instance_id() == brain.skip_id and world.time < brain.skip_until:
 			continue
-		if ship.hull_id == "bomber" and m.size_class == Rules.SIZE_SMALL:
+		if Ships.has_role(ship.hull_id, "torpedo") and m.size_class == Rules.SIZE_SMALL:
 			continue
-		# Step 2: not under an enemy turret, unless our minions tank it (the
+		# Step 2: not within the enemy mothership's guns.
+		if ems != null and ems.alive and ts.known_ems_hull_dist(m.global_position) < ms_reach:
+			continue
+		# Step 3: not under an enemy turret, unless our minions tank it (the
 		# same 250 margin as the station's keep-out in PilotGoals.think_lane).
 		var cover := brain.senses.enemy_turret_at(m.global_position, ship.team, 250.0)
 		if cover != null and not brain.senses.minions_tanking(cover, ship.team):
 			continue
-		# Step 3: score it. A candidate that would win gets 700 added if a rock
+		# Step 4: score it. A candidate that would win gets 700 added if a rock
 		# blocks the line to it, and is dropped if the odds there are worse
 		# than -1 (the same test as prey()); both are checked only then, to
 		# save the cost.
@@ -475,3 +639,13 @@ static func standoff(ship: Ship, t: Unit, station: Vector2) -> Vector2:
 	if dir == Vector2.ZERO:
 		dir = (ship.global_position - tp).normalized()
 	return tp + dir * (reach * (0.8 if ship.size_class >= Rules.SIZE_MEDIUM else 0.6) + pad)
+
+
+## Is the neutral unit `u` shooting at `ship`: a camp whose target it is, or a fighter of such a camp?
+static func _shoots_at(u: Unit, ship: Ship) -> bool:
+	if u is Derelict:
+		return (u as Derelict).target == ship
+	if u is SnubFighter:
+		var c := (u as SnubFighter).carrier
+		return c != null and is_instance_valid(c) and c.target == ship
+	return false

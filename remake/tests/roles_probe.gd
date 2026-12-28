@@ -12,11 +12,11 @@ extends Node
 ## Every 10 s it prints who is alive. At the end (--secs seconds, default
 ## 90, or when a squad is gone) it prints one line, "ROLES_PROBE ...", with
 ## the squads, the time, the survivors and Game.usage. With --show it also
-## prints, every 5 s, the hulls' distance to the first enemy and (for the
-## lance_role variant) the Lance's angle in the target's own frame.
+## prints, every 5 s, the hulls' distance to the first enemy and the Lance's
+## angle in the target's own frame.
 ##
 ## HOW TO RUN IT ("godot" is the Godot console program):
-##   godot --headless --path forks/combat_roles --fixed-fps 60 -- --auto --all-ai --no-pilots --no-jungle --no-admiral-ai --test=roles_probe --a=lance,lance --b=flak --variant=lance_role:on,escort_pd:on --secs=90
+##   godot --headless --path forks/combat_roles --fixed-fps 60 -- --auto --all-ai --no-pilots --no-jungle --no-admiral-ai --test=roles_probe --a=lance,lance --b=flak --variant=escort_pd:on --secs=90
 ## Options: --a=<hulls> and --b=<hulls> (comma-separated hull ids; default
 ## 2 lances against 1 flak frigate; --b=none for no enemy), --secs=<n>,
 ## --unit (the E1 and E2 checks), --unit4 (the E4 Shields check), --show, --debug (a --goto line every 2 s), --swap, --start=x,y and --goto=x,y (put squad A at a point and

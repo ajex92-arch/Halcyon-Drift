@@ -23,10 +23,18 @@ extends RefCounted
 ##            line can walk a ship's whole spine and go out and back along
 ##            every rib, so the veins of a ship are one or two lines (every
 ##            line costs a drawing command).
-##   "glow"   engine lights: Vector3(x, y, radius).
+##   "glow"   engine lights: Vector3(x, y, radius). The four big pilot hulls have
+##            no "glow": their "nozzles" are their engine lights.
+##   "nozzles" the four big pilot hulls only (flak, ion, destroyer, battlecruiser):
+##            every engine nozzle, Vector3(x, y, radius), each inside the hull's
+##            outline, with its back rim at the stern. Each nozzle is an engine
+##            light, and each shows an engine stream of its own (EngineStreams).
+##            The first one is the middle (or biggest) nozzle: it is the only light
+##            a small drawing shows. The other hulls have one stream and no list.
 ##   "jet"    ships only: where the engine flames come out: the main flame's
-##            point, then the side flames' point (its y is the distance from
-##            the middle; the other side is the mirror).
+##            point (the one stream of a hull with no "nozzles"), then the side
+##            flames' point (its y is the distance from the middle; the other
+##            side is the mirror).
 ##   "body"   optional: how red the fill is at least, 0 to 1 (0 = the dark hull
 ##            colour). CinderPaint makes small and far shapes redder anyway; a
 ##            shape with a "body" stays at least that red at any size. Only the
@@ -44,6 +52,83 @@ extends RefCounted
 ##
 ## WHO USES IT: CinderPaint turns these tables into pictures (and keeps them
 ## ready in packed arrays); ShipVisual and UnitVisual ask CinderPaint for them.
+
+
+## Where each slot of a hull sits on its drawing, the attach points: hull id -> slot id -> a point in the same 36-unit design space as the
+## pieces (nose at +x, +y starboard). The slot ids are those of Ships.HULLS: every slot but the ancient one (it sits outside the frame).
+## A gun or ordnance slot is at its mount's own place (the mount's offset in ships.gd over the hull's length over 36); the engine slot is
+## at the first engine light of the shape below (its first nozzle, else its first glow light); the six slots inside the hull (reactor,
+## shield, armour, util1, util2, active) are at the hull's middle (0, 0) until a part drawing gives each a place of its own. Nothing draws
+## from this table yet: it is data, checked by tests/attach_check.gd.
+const ATTACH := {
+	"scout": {
+		"m1": Vector2(18, 0),
+		"util1": Vector2(0, 0), "util2": Vector2(0, 0), "engine": Vector2(-12, 0), "reactor": Vector2(0, 0), "shield": Vector2(0, 0), "armour": Vector2(0, 0), "active": Vector2(0, 0),
+	},
+	"fighter": {
+		"m1": Vector2(16.615, 0),
+		"util1": Vector2(0, 0), "util2": Vector2(0, 0), "engine": Vector2(-7, 0), "reactor": Vector2(0, 0), "shield": Vector2(0, 0), "armour": Vector2(0, 0), "active": Vector2(0, 0),
+	},
+	"lance": {
+		"m1": Vector2(18, 0),
+		"util1": Vector2(0, 0), "util2": Vector2(0, 0), "engine": Vector2(-9, 0), "reactor": Vector2(0, 0), "shield": Vector2(0, 0), "armour": Vector2(0, 0), "active": Vector2(0, 0),
+	},
+	"bomber": {
+		"m1": Vector2(18.783, 0),
+		"m2": Vector2(-8.53, 0),
+		"util1": Vector2(0, 0), "util2": Vector2(0, 0), "engine": Vector2(-11, 2.2), "reactor": Vector2(0, 0), "shield": Vector2(0, 0), "armour": Vector2(0, 0), "active": Vector2(0, 0),
+	},
+	"logistics": {
+		"m1": Vector2(7.579, 0),
+		"util1": Vector2(0, 0), "util2": Vector2(0, 0), "engine": Vector2(-12.5, 2.2), "reactor": Vector2(0, 0), "shield": Vector2(0, 0), "armour": Vector2(0, 0), "active": Vector2(0, 0),
+	},
+	"support": {
+		"m1": Vector2(6.4, 0),
+		"util1": Vector2(0, 0), "util2": Vector2(0, 0), "engine": Vector2(-9, 0), "reactor": Vector2(0, 0), "shield": Vector2(0, 0), "armour": Vector2(0, 0), "active": Vector2(0, 0),
+	},
+	"flak": {
+		"m1": Vector2(6.857, 0),
+		"m2": Vector2(-8.571, -6.857),
+		"m3": Vector2(-8.571, 6.857),
+		"util1": Vector2(0, 0), "util2": Vector2(0, 0), "engine": Vector2(-10.6, 0), "reactor": Vector2(0, 0), "shield": Vector2(0, 0), "armour": Vector2(0, 0), "active": Vector2(0, 0),
+	},
+	"ion": {
+		"m1": Vector2(16.364, 0),
+		"m2": Vector2(-6.545, 0),
+		"util1": Vector2(0, 0), "util2": Vector2(0, 0), "engine": Vector2(-12.2, 0), "reactor": Vector2(0, 0), "shield": Vector2(0, 0), "armour": Vector2(0, 0), "active": Vector2(0, 0),
+	},
+	"destroyer": {
+		"heavy_fore_port": Vector2(6.286, -5.486),
+		"heavy_fore_stbd": Vector2(6.286, 5.486),
+		"heavy_aft_port": Vector2(-4, -5.486),
+		"heavy_aft_stbd": Vector2(-4, 5.486),
+		"chaser_fore": Vector2(10.857, 0),
+		"chaser_aft": Vector2(-13.143, 0),
+		"pd_fore_port": Vector2(5.143, -6),
+		"pd_fore_stbd": Vector2(5.143, 6),
+		"pd_aft": Vector2(-12, 0),
+		"flak_port": Vector2(0.571, -5.714),
+		"flak_stbd": Vector2(0.571, 5.714),
+		"util1": Vector2(0, 0), "util2": Vector2(0, 0), "engine": Vector2(-16.3, 1.1), "reactor": Vector2(0, 0), "shield": Vector2(0, 0), "armour": Vector2(0, 0), "active": Vector2(0, 0),
+	},
+	"battlecruiser": {
+		"ion_port": Vector2(6.429, -5.786),
+		"ion_stbd": Vector2(6.429, 5.786),
+		"heavy_fore_port": Vector2(1.286, -5.786),
+		"heavy_fore_stbd": Vector2(1.286, 5.786),
+		"heavy_aft_port": Vector2(-4.714, -5.786),
+		"heavy_aft_stbd": Vector2(-4.714, 5.786),
+		"chaser_fore": Vector2(13.714, 0),
+		"chaser_aft": Vector2(-12.857, 0),
+		"pd_fore_port": Vector2(7.714, -5.786),
+		"pd_fore_stbd": Vector2(7.714, 5.786),
+		"pd_aft_port": Vector2(-11.571, -5.143),
+		"pd_aft_stbd": Vector2(-11.571, 5.143),
+		"flak_port": Vector2(3.429, -5.571),
+		"flak_stbd": Vector2(3.429, 5.571),
+		"util1": Vector2(0, 0), "util2": Vector2(0, 0), "engine": Vector2(-15, 0), "reactor": Vector2(0, 0), "shield": Vector2(0, 0), "armour": Vector2(0, 0), "active": Vector2(0, 0),
+	},
+}
 
 
 ## The ten pilot hulls: hull id -> shape (see the top of this file).
@@ -299,7 +384,8 @@ const HULLS := {
 				Vector2(6, -2.2), Vector2(10, 0), Vector2(-8, 0),
 			],
 		],
-		"glow": [Vector3(-14, 2.2, 0.9), Vector3(-14, -2.2, 0.9)],
+		# Three nozzles: a small one in the notch between the blades, one on each blade tip.
+		"nozzles": [Vector3(-10.6, 0, 0.5), Vector3(-14.6, 2.9, 0.6), Vector3(-14.6, -2.9, 0.6)],
 		"jet": [Vector2(-15, 0), Vector2(0, 8.5)],
 	},
 	# Harpoon: a long lance prow between two curved barbs, with a heavy engine block.
@@ -339,103 +425,133 @@ const HULLS := {
 		"veins": [
 			[Vector2(16, 0), Vector2(-10, 0)],
 		],
-		"glow": [Vector3(-15, 2.2, 1.1), Vector3(-15, -2.2, 1.1)],
+		# Three nozzles: a small one in the notch, a big one in each prong.
+		"nozzles": [Vector3(-12.2, 0, 0.6), Vector3(-14.9, 2.6, 0.9), Vector3(-14.9, -2.6, 0.9)],
 		"jet": [Vector2(-16, 0), Vector2(-2, 6.5)],
 	},
-	# Reaver: a long spine with layers of swept blades and a forked prow.
+	# Reaver: a long blade ship with straight flanks, a notch cut for each big gun and a bow spike with a collar.
 	"destroyer": {
 		"sil": [
-			Vector2(18, 0), Vector2(14.7, 1.3), Vector2(15.7, 2.2), Vector2(13, 4), Vector2(10.1, 4.5), Vector2(8.3, 4.2),
-			Vector2(7, 4.8), Vector2(2.9, 5.6), Vector2(-2.4, 5.6), Vector2(-4.7, 6.2), Vector2(-9.2, 6.5), Vector2(-13.5, 6.3),
-			Vector2(-17.5, 5.6), Vector2(-13.4, 5.7), Vector2(-9.3, 5.3), Vector2(-5.1, 4.4), Vector2(-0.9, 2.6), Vector2(-15, 3.2),
-			Vector2(-18, 2.4), Vector2(-16, 0), Vector2(-18, -2.4), Vector2(-15, -3.2), Vector2(-0.9, -2.6), Vector2(-5.1, -4.4),
-			Vector2(-9.3, -5.3), Vector2(-13.4, -5.7), Vector2(-17.5, -5.6), Vector2(-13.5, -6.3), Vector2(-9.2, -6.5), Vector2(-4.7, -6.2),
-			Vector2(-2.4, -5.6), Vector2(2.9, -5.6), Vector2(7, -4.8), Vector2(8.3, -4.2), Vector2(10.1, -4.5), Vector2(13, -4),
-			Vector2(15.7, -2.2), Vector2(14.7, -1.3),
+				Vector2(18, 0), Vector2(14, 0.9), Vector2(12.6, 2.4), Vector2(9, 5.6), Vector2(7, 6), Vector2(5.36, 6),
+				Vector2(4.8, 5.2), Vector2(2.8, 5.2), Vector2(2.24, 6), Vector2(-1.84, 6), Vector2(-2.4, 5.2), Vector2(-4.4, 5.2),
+				Vector2(-4.96, 6), Vector2(-11, 6), Vector2(-16.8, 6.4), Vector2(-15.6, 5), Vector2(-18, 2.6), Vector2(-16.2, 0),
+				Vector2(-18, -2.6), Vector2(-15.6, -5), Vector2(-16.8, -6.4), Vector2(-11, -6), Vector2(-4.96, -6), Vector2(-4.4, -5.2),
+				Vector2(-2.4, -5.2), Vector2(-1.84, -6), Vector2(2.24, -6), Vector2(2.8, -5.2), Vector2(4.8, -5.2), Vector2(5.36, -6),
+				Vector2(7, -6), Vector2(9, -5.6), Vector2(12.6, -2.4), Vector2(14, -0.9),
 		],
 		"lo": [
-			Vector2(18, 0), Vector2(13, 4), Vector2(-4.7, 6.2), Vector2(-17.5, 5.6), Vector2(-9.3, 5.3), Vector2(-0.9, 2.6),
-			Vector2(-18, 2.4), Vector2(-16, 0), Vector2(-18, -2.4), Vector2(-0.9, -2.6), Vector2(-9.3, -5.3), Vector2(-17.5, -5.6),
-			Vector2(-13.5, -6.3), Vector2(13, -4),
+				Vector2(18, 0), Vector2(12.6, 2.4), Vector2(7, 6), Vector2(-11, 6), Vector2(-16.8, 6.4), Vector2(-18, 2.6),
+				Vector2(-16.2, 0), Vector2(-18, -2.6), Vector2(-16.8, -6.4), Vector2(-11, -6), Vector2(7, -6), Vector2(12.6, -2.4),
 		],
 		"parts": [
 			{"shade": 0, "pts": [
-				Vector2(2.2, 0.8), Vector2(-1.3, 2.9), Vector2(-5.1, 4.4), Vector2(-9.3, 5.3), Vector2(-13.4, 5.7), Vector2(-17.5, 5.6),
-				Vector2(-13.5, 6.3), Vector2(-9.2, 6.5), Vector2(-4.7, 6.2), Vector2(-0.4, 5.1), Vector2(3.8, 3.2),
+				Vector2(7, 3.8), Vector2(-14, 4.4), Vector2(-14.4, 3.6), Vector2(6, 3),
 			]},
 			{"shade": 0, "pts": [
-				Vector2(3.8, -3.2), Vector2(-0.4, -5.1), Vector2(-4.7, -6.2), Vector2(-9.2, -6.5), Vector2(-13.5, -6.3), Vector2(-17.5, -5.6),
-				Vector2(-13.4, -5.7), Vector2(-9.3, -5.3), Vector2(-5.1, -4.4), Vector2(-1.3, -2.9), Vector2(2.2, -0.8),
+				Vector2(6, -3), Vector2(-14.4, -3.6), Vector2(-14, -4.4), Vector2(7, -3.8),
 			]},
-			{"shade": 1, "pts": [
-				Vector2(18, 0), Vector2(15.5, 0.9), Vector2(13, 2.2), Vector2(10, 1.6), Vector2(6, 2), Vector2(0, 2.6),
-				Vector2(-8, 3), Vector2(-15, 3.2), Vector2(-18, 2.4), Vector2(-16, 0), Vector2(-18, -2.4), Vector2(-15, -3.2),
-				Vector2(-8, -3), Vector2(0, -2.6), Vector2(6, -2), Vector2(10, -1.6), Vector2(13, -2.2), Vector2(15.5, -0.9),
+			{"shade": 0, "pts": [
+				Vector2(-14.2, 0), Vector2(-14.2, 3.8), Vector2(-15.6, 5), Vector2(-18, 2.6), Vector2(-16.2, 0),
+			]},
+			{"shade": 0, "pts": [
+				Vector2(-16.2, 0), Vector2(-18, -2.6), Vector2(-15.6, -5), Vector2(-14.2, -3.8), Vector2(-14.2, 0),
+			]},
+			{"shade": 2, "pts": [
+				Vector2(9, 5.6), Vector2(7, 6), Vector2(5.36, 6), Vector2(4.8, 5.2), Vector2(2.8, 5.2), Vector2(2.24, 6),
+				Vector2(-1.84, 6), Vector2(-2.4, 5.2), Vector2(-4.4, 5.2), Vector2(-4.96, 6), Vector2(-11, 6), Vector2(-16.8, 6.4),
+				Vector2(-14, 4.4), Vector2(7, 3.8),
+			]},
+			{"shade": 2, "pts": [
+				Vector2(7, -3.8), Vector2(-14, -4.4), Vector2(-16.8, -6.4), Vector2(-11, -6), Vector2(-4.96, -6), Vector2(-4.4, -5.2),
+				Vector2(-2.4, -5.2), Vector2(-1.84, -6), Vector2(2.24, -6), Vector2(2.8, -5.2), Vector2(4.8, -5.2), Vector2(5.36, -6),
+				Vector2(7, -6), Vector2(9, -5.6),
+			]},
+			{"shade": 2, "pts": [
+				Vector2(14, 0.9), Vector2(12.6, 2.4), Vector2(11, 3.8), Vector2(10.8, 2.4), Vector2(12.8, 0.9),
+			]},
+			{"shade": 2, "pts": [
+				Vector2(12.8, -0.9), Vector2(10.8, -2.4), Vector2(11, -3.8), Vector2(12.6, -2.4), Vector2(14, -0.9),
+			]},
+			{"shade": 2, "pts": [
+				Vector2(16.6, 0), Vector2(14, 0.45), Vector2(10.6, 0.55), Vector2(10.6, -0.55), Vector2(14, -0.45),
 			]},
 		],
 		"veins": [
 			[
-				Vector2(16, 0), Vector2(10, 0), Vector2(5, 2.2), Vector2(0, 4.4), Vector2(-6, 5.4), Vector2(-10, 5.6), Vector2(-6, 5.4), Vector2(0, 4.4),
-				Vector2(5, 2.2), Vector2(10, 0), Vector2(5, -2.2), Vector2(0, -4.4), Vector2(-6, -5.4), Vector2(-10, -5.6), Vector2(-6, -5.4), Vector2(0, -4.4),
-				Vector2(5, -2.2), Vector2(10, 0), Vector2(9.5, 0), Vector2(12, 0.8), Vector2(9.5, 0), Vector2(12, -0.8), Vector2(9.5, 0), Vector2(2.5, 0),
-				Vector2(5, 1.4), Vector2(2.5, 0), Vector2(5, -1.4), Vector2(2.5, 0), Vector2(-4.5, 0), Vector2(-2, 1.6), Vector2(-4.5, 0), Vector2(-2, -1.6),
-				Vector2(-4.5, 0), Vector2(-11.5, 0), Vector2(-9, 1.8), Vector2(-11.5, 0), Vector2(-9, -1.8), Vector2(-11.5, 0), Vector2(-14, 0),
+				Vector2(16, 0), Vector2(8.8, 0), Vector2(7.2, 4.4), Vector2(8.8, 0), Vector2(7.2, -4.4), Vector2(8.8, 0), Vector2(5.6, 0), Vector2(3.8, 4.5),
+				Vector2(4.8, 5.2), Vector2(5.36, 6), Vector2(4.8, 5.2), Vector2(2.8, 5.2), Vector2(2.24, 6), Vector2(2.8, 5.2), Vector2(3.8, 4.5), Vector2(5.6, 0),
+				Vector2(3.8, -4.5), Vector2(4.8, -5.2), Vector2(5.36, -6), Vector2(4.8, -5.2), Vector2(2.8, -5.2), Vector2(2.24, -6), Vector2(2.8, -5.2), Vector2(3.8, -4.5),
+				Vector2(5.6, 0), Vector2(1.9, 0), Vector2(0.2, 4.5), Vector2(1.9, 0), Vector2(0.2, -4.5), Vector2(1.9, 0), Vector2(-1.6, 0), Vector2(-3.4, 4.5),
+				Vector2(-2.4, 5.2), Vector2(-1.84, 6), Vector2(-2.4, 5.2), Vector2(-4.4, 5.2), Vector2(-4.96, 6), Vector2(-4.4, 5.2), Vector2(-3.4, 4.5), Vector2(-1.6, 0),
+				Vector2(-3.4, -4.5), Vector2(-2.4, -5.2), Vector2(-1.84, -6), Vector2(-2.4, -5.2), Vector2(-4.4, -5.2), Vector2(-4.96, -6), Vector2(-4.4, -5.2), Vector2(-3.4, -4.5),
+				Vector2(-1.6, 0), Vector2(-14, 0),
 			],
 		],
-		"glow": [Vector3(-17, 1.3, 0.8), Vector3(-17, -1.3, 0.8)],
+		# Four nozzles: a pair on the spine, a smaller pair on the stern thorns.
+		"nozzles": [Vector3(-16.3, 1.1, 0.65), Vector3(-16.3, -1.1, 0.65), Vector3(-16.9, 3.2, 0.5), Vector3(-16.9, -3.2, 0.5)],
 		"jet": [Vector2(-18, 0), Vector2(-4, 5.5)],
 	},
-	# Tyrant: a heavy spine with a three-pronged prow, huge forward claws and back-swept under-blades.
+	# Tyrant: a heavy ship with straight flanks, a thorn ridge along each side and one long bow spike (the claws drawn back into it).
 	"battlecruiser": {
 		"sil": [
-			Vector2(18, 0), Vector2(15, 1.2), Vector2(14.5, 3.4), Vector2(11, 2.6), Vector2(4.1, 3.1), Vector2(4.6, 4.3),
-			Vector2(0.6, 5.6), Vector2(7, 5.5), Vector2(11, 5), Vector2(7, 6.1), Vector2(2.4, 6.8), Vector2(-2.4, 7.1),
-			Vector2(-6.9, 7), Vector2(-9.5, 6.4), Vector2(-16, 6), Vector2(-11.3, 5.8), Vector2(-13.5, 4.2), Vector2(-12.8, 3.8),
-			Vector2(-14, 3.8), Vector2(-18, 3), Vector2(-16, 0), Vector2(-18, -3), Vector2(-14, -3.8), Vector2(-12.8, -3.8),
-			Vector2(-13.5, -4.2), Vector2(-11.3, -5.8), Vector2(-16, -6), Vector2(-9.5, -6.4), Vector2(-6.9, -7), Vector2(-2.4, -7.1),
-			Vector2(2.4, -6.8), Vector2(7, -6.1), Vector2(11, -5), Vector2(7, -5.5), Vector2(0.6, -5.6), Vector2(4.6, -4.3),
-			Vector2(4.1, -3.1), Vector2(11, -2.6), Vector2(14.5, -3.4), Vector2(15, -1.2),
+				Vector2(18, 0), Vector2(13.6, 1), Vector2(14.4, 2.2), Vector2(11, 3.6), Vector2(8.4, 6.2), Vector2(5.8, 7),
+				Vector2(5.4, 6.4), Vector2(1.8, 7), Vector2(1.4, 6.4), Vector2(-2.2, 7), Vector2(-2.6, 6.4), Vector2(-6.2, 7),
+				Vector2(-6.6, 6.4), Vector2(-10.2, 7), Vector2(-10.6, 6.4), Vector2(-16.4, 6.6), Vector2(-18, 5.2), Vector2(-18, 3),
+				Vector2(-16.2, 0), Vector2(-18, -3), Vector2(-18, -5.2), Vector2(-16.4, -6.6), Vector2(-10.6, -6.4), Vector2(-10.2, -7),
+				Vector2(-6.6, -6.4), Vector2(-6.2, -7), Vector2(-2.6, -6.4), Vector2(-2.2, -7), Vector2(1.4, -6.4), Vector2(1.8, -7),
+				Vector2(5.4, -6.4), Vector2(5.8, -7), Vector2(8.4, -6.2), Vector2(11, -3.6), Vector2(14.4, -2.2), Vector2(13.6, -1),
 		],
 		"lo": [
-			Vector2(18, 0), Vector2(14.5, 3.4), Vector2(4.1, 3.1), Vector2(0.6, 5.6), Vector2(11, 5), Vector2(2.4, 6.8),
-			Vector2(-16, 6), Vector2(-11.3, 5.8), Vector2(-18, 3), Vector2(-18, -3), Vector2(-11.3, -5.8), Vector2(-16, -6),
-			Vector2(-6.9, -7), Vector2(11, -5), Vector2(0.6, -5.6),
+				Vector2(18, 0), Vector2(14.4, 2.2), Vector2(8.4, 6.2), Vector2(5.8, 7), Vector2(-16.4, 6.6), Vector2(-18, 3),
+				Vector2(-16.2, 0), Vector2(-18, -3), Vector2(-16.4, -6.6), Vector2(5.8, -7), Vector2(8.4, -6.2), Vector2(14.4, -2.2),
 		],
 		"parts": [
 			{"shade": 0, "pts": [
-				Vector2(3.4, 1.7), Vector2(0, 3.4), Vector2(-3.5, 4.6), Vector2(-7.3, 5.4), Vector2(-11.4, 5.8), Vector2(-16, 6),
-				Vector2(-11.4, 6.4), Vector2(-7.2, 6.5), Vector2(-3.2, 6.3), Vector2(0.7, 5.6), Vector2(4.6, 4.3),
+				Vector2(11, 2.4), Vector2(8, 4.4), Vector2(-10.6, 4.4), Vector2(-14.4, 3.8), Vector2(-14.4, 2.9), Vector2(-10, 3),
+				Vector2(7.4, 3.1), Vector2(10.4, 1.6),
 			]},
 			{"shade": 0, "pts": [
-				Vector2(4.6, -4.3), Vector2(0.7, -5.6), Vector2(-3.2, -6.3), Vector2(-7.2, -6.5), Vector2(-11.4, -6.4), Vector2(-16, -6),
-				Vector2(-11.4, -5.8), Vector2(-7.3, -5.4), Vector2(-3.5, -4.6), Vector2(0, -3.4), Vector2(3.4, -1.7),
+				Vector2(10.4, -1.6), Vector2(7.4, -3.1), Vector2(-10, -3), Vector2(-14.4, -2.9), Vector2(-14.4, -3.8), Vector2(-10.6, -4.4),
+				Vector2(8, -4.4), Vector2(11, -2.4),
+			]},
+			{"shade": 0, "pts": [
+				Vector2(-13.8, 0), Vector2(-13.8, 5.2), Vector2(-16.9, 6), Vector2(-18, 5.2), Vector2(-18, 3), Vector2(-16.2, 0),
+			]},
+			{"shade": 0, "pts": [
+				Vector2(-16.2, 0), Vector2(-18, -3), Vector2(-18, -5.2), Vector2(-16.9, -6), Vector2(-13.8, -5.2), Vector2(-13.8, 0),
 			]},
 			{"shade": 2, "pts": [
-				Vector2(-13.5, 4.2), Vector2(-10.7, 6.2), Vector2(-6.9, 7), Vector2(-2.4, 7.1), Vector2(2.4, 6.8), Vector2(7, 6.1),
-				Vector2(11, 5), Vector2(7, 5.5), Vector2(2.3, 5.7), Vector2(-2.3, 5.5), Vector2(-6.5, 4.7), Vector2(-9.5, 3.6),
-				Vector2(-10.5, 2.6),
+				Vector2(14.4, 2.2), Vector2(11, 3.6), Vector2(9.8, 3.3), Vector2(12.8, 1.3),
 			]},
 			{"shade": 2, "pts": [
-				Vector2(-10.5, -2.6), Vector2(-9.5, -3.6), Vector2(-6.5, -4.7), Vector2(-2.3, -5.5), Vector2(2.3, -5.7), Vector2(7, -5.5),
-				Vector2(11, -5), Vector2(7, -6.1), Vector2(2.4, -6.8), Vector2(-2.4, -7.1), Vector2(-6.9, -7), Vector2(-10.7, -6.2),
-				Vector2(-13.5, -4.2),
+				Vector2(12.8, -1.3), Vector2(9.8, -3.3), Vector2(11, -3.6), Vector2(14.4, -2.2),
 			]},
-			{"shade": 1, "pts": [
-				Vector2(18, 0), Vector2(15, 1.2), Vector2(14.5, 3.4), Vector2(11, 2.6), Vector2(6, 3), Vector2(0, 3.4),
-				Vector2(-8, 3.8), Vector2(-14, 3.8), Vector2(-18, 3), Vector2(-16, 0), Vector2(-18, -3), Vector2(-14, -3.8),
-				Vector2(-8, -3.8), Vector2(0, -3.4), Vector2(6, -3), Vector2(11, -2.6), Vector2(14.5, -3.4), Vector2(15, -1.2),
+			{"shade": 2, "pts": [
+				Vector2(8.4, 6.2), Vector2(5.8, 7), Vector2(5.4, 6.4), Vector2(1.8, 7), Vector2(1.4, 6.4), Vector2(-2.2, 7),
+				Vector2(-2.6, 6.4), Vector2(-6.2, 7), Vector2(-6.6, 6.4), Vector2(-10.2, 7), Vector2(-10.6, 6.4), Vector2(-13.2, 6.45),
+				Vector2(-11, 4.4), Vector2(7.6, 4.4),
+			]},
+			{"shade": 2, "pts": [
+				Vector2(7.6, -4.4), Vector2(-11, -4.4), Vector2(-13.2, -6.45), Vector2(-10.6, -6.4), Vector2(-10.2, -7), Vector2(-6.6, -6.4),
+				Vector2(-6.2, -7), Vector2(-2.6, -6.4), Vector2(-2.2, -7), Vector2(1.4, -6.4), Vector2(1.8, -7), Vector2(5.4, -6.4),
+				Vector2(5.8, -7), Vector2(8.4, -6.2),
+			]},
+			{"shade": 2, "pts": [
+				Vector2(17, 0), Vector2(13.6, 0.5), Vector2(9, 0.6), Vector2(9, -0.6), Vector2(13.6, -0.5),
 			]},
 		],
 		"veins": [
 			[
-				Vector2(16, 0), Vector2(9, 0), Vector2(5, 2.6), Vector2(0, 4.8), Vector2(-5, 5.8), Vector2(-9, 5), Vector2(-5, 5.8), Vector2(0, 4.8),
-				Vector2(5, 2.6), Vector2(9, 0), Vector2(5, -2.6), Vector2(0, -4.8), Vector2(-5, -5.8), Vector2(-9, -5), Vector2(-5, -5.8), Vector2(0, -4.8),
-				Vector2(5, -2.6), Vector2(9, 0), Vector2(8, 0), Vector2(11, 1.2), Vector2(8, 0), Vector2(11, -1.2), Vector2(8, 0), Vector2(1, 0),
-				Vector2(4, 1.6), Vector2(1, 0), Vector2(4, -1.6), Vector2(1, 0), Vector2(-6, 0), Vector2(-3, 2), Vector2(-6, 0), Vector2(-3, -2),
-				Vector2(-6, 0), Vector2(-13, 0), Vector2(-10, 2.2), Vector2(-13, 0), Vector2(-10, -2.2), Vector2(-13, 0), Vector2(-14, 0),
+				Vector2(16, 0), Vector2(9, 0), Vector2(7.1, 5.4), Vector2(6, 6.7), Vector2(7.1, 5.4), Vector2(9, 0), Vector2(7.1, -5.4), Vector2(6, -6.7),
+				Vector2(7.1, -5.4), Vector2(9, 0), Vector2(5.6, 0), Vector2(3.6, 5.5), Vector2(2.05, 6.7), Vector2(3.6, 5.5), Vector2(5.6, 0), Vector2(3.6, -5.5),
+				Vector2(2.05, -6.7), Vector2(3.6, -5.5), Vector2(5.6, 0), Vector2(1.6, 0), Vector2(-0.4, 5.5), Vector2(-1.95, 6.7), Vector2(-0.4, 5.5), Vector2(1.6, 0),
+				Vector2(-0.4, -5.5), Vector2(-1.95, -6.7), Vector2(-0.4, -5.5), Vector2(1.6, 0), Vector2(-2.4, 0), Vector2(-4.4, 5.5), Vector2(-5.95, 6.7), Vector2(-4.4, 5.5),
+				Vector2(-2.4, 0), Vector2(-4.4, -5.5), Vector2(-5.95, -6.7), Vector2(-4.4, -5.5), Vector2(-2.4, 0), Vector2(-6.4, 0), Vector2(-8.4, 5.5), Vector2(-9.95, 6.7),
+				Vector2(-8.4, 5.5), Vector2(-6.4, 0), Vector2(-8.4, -5.5), Vector2(-9.95, -6.7), Vector2(-8.4, -5.5), Vector2(-6.4, 0), Vector2(-14, 0),
 			],
 		],
-		"glow": [Vector3(-17, 1.8, 0.9), Vector3(-17, -1.8, 0.9)],
+		# Five nozzles: a big one on the spine, a medium pair beside it, a small pair on the stern thorns.
+		"nozzles": [Vector3(-15, 0, 1.2), Vector3(-16.7, 2, 0.7), Vector3(-16.7, -2, 0.7), Vector3(-17.6, 4, 0.4), Vector3(-17.6, -4, 0.4)],
 		"jet": [Vector2(-18, 0), Vector2(-6, 6.5)],
 	},
 }

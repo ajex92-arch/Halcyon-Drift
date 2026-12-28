@@ -63,8 +63,9 @@ func _on_turret_destroyed(turret: Node, by_team: int) -> void:
 	if t == null or by_team < 0 or by_team > 1 or t.node == null:
 		return
 	var n: ResourceNode = t.node
-	# Step 1: only the last turret of the defending team at an INNER node.
-	if n.node_kind != "inner" or n.turret_count(t.team) > 0:
+	# Step 1: only the last turret of the defending team at the lane's INHIBITOR
+	# site (the one nearest its mothership).
+	if n.node_kind != "inhibitor" or n.turret_count(t.team) > 0:
 		return
 	# Step 2: breach the lane for the attacker and tell everyone.
 	(left[by_team] as Dictionary)[n.lane] = WAVES

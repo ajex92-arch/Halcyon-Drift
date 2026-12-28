@@ -16,10 +16,11 @@ extends RefCounted
 ##     listens to Events.turret_destroyed). When a new turret appears on such
 ##     a node it is a "rebuilt" turret: it starts at 50% of its hull instead
 ##     of 30%, and from then on its hull does not grow by the usual building
-##     rule; instead it repairs 1% of its maximum hull per second until it is
-##     full (so it is 50 seconds from 50% to full, about the same time as
-##     the build plus a second 25 seconds). A rebuilt turret is counted in
-##     the usage count "persist_rebuilds".
+##     rule; instead it repairs a set number of points a second until it is
+##     full: "mend" in TurretData.TURRETS, more with Platform Armor in the same
+##     share as the hull. The tuned number "turret_hull" does not change those
+##     points, so a turret with more hull needs longer. A rebuilt turret is
+##     counted in the usage count "persist_rebuilds".
 ##   - The AI admiral (AdmiralBuilder, through nodes_by_distance) visits the
 ##     nodes nearest its own mothership first, so a lost turret near home is
 ##     rebuilt before a far one. Backdoor protection and the aggro rules are
@@ -36,8 +37,6 @@ const KEY := "node_persist"
 const LOCK := 150.0
 ## A rebuilt turret's starting hull, as a fraction of its maximum.
 const START_FRAC := 0.5
-## How much of its maximum hull a rebuilt turret repairs per second.
-const REPAIR_PER_SEC := 0.01
 
 ## The match.
 var world: World
@@ -88,10 +87,12 @@ func tick(dt: float) -> void:
 			continue
 		# A rebuilt turret: while it was building, undo the usual building
 		# growth of this tick (70% of the maximum hull over the build time);
-		# then add the repair, until the hull is full.
+		# then add the repair, until the hull is full. The repair is in points
+		# from the data ("mend"), with Platform Armor's share on top.
 		if bool(r["building"]):
 			t.hull -= t.hull_max * 0.7 * dt / t.build_total
-		t.hull = clampf(t.hull + t.hull_max * REPAIR_PER_SEC * dt, 1.0, t.hull_max)
+		var mend := float(t.tdef["mend"]) * (1.0 + world.teams[t.team].turret_armor)
+		t.hull = clampf(t.hull + mend * dt, 1.0, t.hull_max)
 		r["building"] = t.build_left > 0.0
 		if t.hull >= t.hull_max and t.build_left <= 0.0:
 			r["rebuilt"] = false

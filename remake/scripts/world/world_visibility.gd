@@ -14,6 +14,12 @@ extends RefCounted
 ##      show or hide it on screen for the human.
 ## An enemy is seen if it stands in lit fog, or if it is touching one of
 ## our units (within Rules.VISION_TOUCH = 350 world units of its edge).
+## Lit fog counts only where the cell is open: an enemy standing in a cover
+## patch (a gas cloud or a hidden pocket, VisionCover) is not seen through
+## lit fog from outside the patch; the touch rule still shows it, and so does a
+## shot: a unit that fires from inside a patch is seen by everyone for
+## Rules.COVER_REVEAL_TICKS ticks (2 seconds), counted in whole game ticks in
+## `ticks` (Unit.revealed_until holds the last tick it is seen).
 ## Wards are stealthy: they are only seen by a Scout Ping reveal or by a
 ## unit close by (Structures.WARD "stealth_radius" = 500).
 ##
@@ -32,6 +38,10 @@ var world: World
 var vision_t := 0.0
 ## Whose turn it is next: 0 = Aurelian, 1 = Vhorr.
 var vision_team := 0
+## How many game ticks have run (tick() is called once per World tick, so this
+## counts whole ticks even when the world is slowed). Vision.note_shot() and
+## refresh() count the 2-second reveal of a shot from cover in it.
+var ticks := 0
 ## A reusable list the spatial hash fills with nearby units.
 var scratch: Array = []
 
@@ -44,6 +54,7 @@ func _init(w: World) -> void:
 ## Called by World every tick. When the timer runs out, update one team's
 ## fog and visibility, then switch to the other team for next time.
 func tick(dt: float) -> void:
+	ticks += 1
 	vision_t -= dt
 	if vision_t <= 0.0:
 		vision_t = 1.0 / (Rules.VISION_HZ * 2.0)
@@ -106,13 +117,16 @@ func refresh(team: int) -> void:
 		if u.team == team:
 			u.visible_mask |= bit
 		else:
-			# Others: seen if in lit fog, or touching one of our units.
-			# Wards follow their own stealth rule instead.
+			# Others: seen if in lit fog (Vision.is_visible also asks the
+			# cover rule), or touching one of our units. Wards follow their
+			# own stealth rule instead.
 			var seen := world.vision.is_visible(team, u.global_position)
 			if u.kind == Unit.K_WARD:
 				seen = ward_spotted(u, team)
 			elif not seen:
-				seen = touching(u, team, Rules.VISION_TOUCH)
+				# Seen after firing from cover (revealed_until is -1 for a
+				# unit that never did), or touching one of our units.
+				seen = u.revealed_until >= ticks or touching(u, team, Rules.VISION_TOUCH)
 			# Switch it on (and remember it was seen once), or off.
 			if seen:
 				u.visible_mask |= bit
@@ -122,13 +136,19 @@ func refresh(team: int) -> void:
 		# (--sim-only draws nothing, so it needs no on-screen state.)
 		if (team == world.viewer_team or world.viewer_team < 0) and not Game.sim_only:
 			apply_draw_visibility(u)
+	# Last, the team notes what it now sees of the enemy mothership (TeamState.note_enemy_ms).
+	world.teams[team].note_enemy_ms()
 
 
 ## True if a live unit of `team` is close to unit `u`: their edges are
 ## less than `r` world units apart (centre distance under r plus both
 ## radii). Looks a bit wider (r + 200) in the spatial hash to be safe.
+## A unit that died since the hash was filled may be freed but still stand in it, so each entry is checked before it is read.
 func touching(u: Unit, team: int, r: float) -> bool:
-	for o: Unit in world.unit_hash.query(u.global_position, r + 200.0, scratch):
+	for touch_v: Variant in world.unit_hash.query(u.global_position, r + 200.0, scratch):
+		if touch_v == null or not is_instance_valid(touch_v):
+			continue
+		var o := touch_v as Unit
 		if o.team == team and o.alive and o.global_position.distance_to(u.global_position) < r + o.radius + u.radius:
 			return true
 	return false
@@ -146,8 +166,9 @@ func ward_spotted(ward: Unit, team: int) -> bool:
 
 ## Show or hide unit `u` on screen for the human's view (World.viewer_team).
 func apply_draw_visibility(u: Unit) -> void:
-	# A spectator (viewer_team -1) sees everything.
-	if world.viewer_team < 0:
+	# A spectator (viewer_team -1) sees everything, and so does anyone while the No fog option is on
+	# (FogOff). Only the drawing changes here: the masks and the vision are untouched.
+	if world.viewer_team < 0 or FogOff.is_on():
 		u.visible = true
 		return
 	# Structures (turrets, repair bays, motherships) stay drawn once seen,

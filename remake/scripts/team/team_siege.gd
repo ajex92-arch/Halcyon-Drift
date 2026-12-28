@@ -56,13 +56,13 @@ func _init(owner: TeamState) -> void:
 	_ts_ref = weakref(owner)
 
 
-## Where the enemy mothership is now, measured against our copy of lane
+## Where the enemy mothership is, as far as our team knows (TeamState.known_ems(): where it was seen last, its
+## starting place before that), measured against our copy of lane
 ## `lane`. Returns Util.project_on_polyline's dictionary: "s" (how far
 ## along the lane, in world units), "point" (the nearest point on the
 ## lane) and "dist" (how far the mothership is off the lane).
 func enemy_ms_on_lane(lane: String) -> Dictionary:
-	var ems: Mothership = ts.world.mothership(Rules.enemy_of(ts.team))
-	return Util.project_on_polyline(ems.global_position, MapLayout.lane_points(lane, ts.team))
+	return Util.project_on_polyline(ts.known_ems()["pos"] as Vector2, MapLayout.lane_points(lane, ts.team))
 
 
 ## The siege staging point on `lane`: SIEGE_STAGE (60%) of the way along,

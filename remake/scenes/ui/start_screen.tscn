@@ -39,7 +39,7 @@ theme_override_constants/separation = 12
 layout_mode = 2
 theme_type_variation = &"AccentText"
 theme_override_font_sizes/font_size = 13
-text = "13 VS 13 · THREE LANES · THE HALCYON DRIFT ASTEROID BELT"
+text = "6 VS 6 · THREE LANES · THE HALCYON DRIFT ASTEROID BELT"
 
 [node name="Title" type="Label" parent="Scroll/Center/Card/Col"]
 layout_mode = 2
@@ -49,14 +49,14 @@ text = "Halcyon Drift"
 [node name="Rules" type="Label" parent="Scroll/Center/Card/Col"]
 layout_mode = 2
 theme_type_variation = &"MistText"
-text = "Two motherships face each other across three lanes joined by a crossing down the middle."
+text = "Two motherships face each other across three lanes, with the jungle and its ore between them."
 autowrap_mode = 3
 
 [node name="SeatHeading" type="Label" parent="Scroll/Center/Card/Col"]
 layout_mode = 2
 theme_type_variation = &"MistText"
 theme_override_font_sizes/font_size = 12
-text = "CHOOSE YOUR SEAT. THIS CHOICE IS LOCKED FOR THE WHOLE MATCH."
+text = "PICK A ROLE TO START. YOU CAN'T SWITCH ROLES MID-MATCH."
 
 [node name="Seats" type="HBoxContainer" parent="Scroll/Center/Card/Col"]
 layout_mode = 2
@@ -84,7 +84,7 @@ layout_mode = 2
 size_flags_vertical = 3
 theme_type_variation = &"MistText"
 theme_override_font_sizes/font_size = 14
-text = "Spend the team treasury. You can launch a ship of your own."
+text = "Lead the fleet. Use team funds to build ships and research upgrades. You can fly too."
 autowrap_mode = 3
 
 [node name="Pick" type="Button" parent="Scroll/Center/Card/Col/Seats/Admiral/Col"]
@@ -116,7 +116,7 @@ layout_mode = 2
 size_flags_vertical = 3
 theme_type_variation = &"MistText"
 theme_override_font_sizes/font_size = 14
-text = "Buy a ship, modules and pilot gear with your own credits; earn them from minion last hits, kills, assists, jungle derelicts and your share of every ore delivery."
+text = "Buy a ship, parts and pilot gear with your own credits; earn them from minion last hits, kills, assists, Scum bounties and your share of every ore delivery while you're alive."
 autowrap_mode = 3
 
 [node name="Pick" type="Button" parent="Scroll/Center/Card/Col/Seats/Pilot/Col"]

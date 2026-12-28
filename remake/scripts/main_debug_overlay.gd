@@ -3,10 +3,10 @@ extends RefCounted
 ## WHAT THIS IS: a bare-bones text display for when the real HUD scene
 ## (scenes/ui/hud.tscn) is missing. It keeps an early build playable: it
 ## shows the clock, your money, your ship's numbers and both motherships,
-## and the F1 key buys a Fighter and launches you.
+## and the Ctrl+F12 key buys a Fighter and launches you.
 ##
 ## HOW IT WORKS: main.gd makes the label once (make_label), sets its text
-## every frame (text) and hands the F1 key to on_f1(). All three functions
+## every frame (text) and hands the Ctrl+F12 key to on_f1(). All three functions
 ## are "static": they belong to the class itself and are called as
 ## MainDebugOverlay.text(world), without making an object first.
 ##
@@ -39,11 +39,13 @@ static func text(world: World) -> String:
 		# The pilot has a ship in space: its numbers.
 		if h.ship != null and is_instance_valid(h.ship):
 			var s := h.ship
-			t += "hull %d/%d  shields %d/%d  energy %d/%d  routing %s  focus %s  speed %d/%d\n" % [
-				int(s.hull), int(s.hull_max), int(s.shields.total()), int(s.shields.max_total), int(s.energy.value), int(s.energy.max_value),
+			# A ship that dies by function has no hull number of its own: the meter's percent stands for it.
+			var body := "function %d%%" % ShipMeter.pct(s.hull_frac()) if s.by_function else "hull %d/%d" % [int(s.hull), int(s.hull_max)]
+			t += "%s  shields %d/%d  energy %d/%d  routing %s  focus %s  speed %d/%d\n" % [
+				body, int(s.shields.total()), int(s.shields.max_total), int(s.energy.value), int(s.energy.max_value),
 				Rules.ENERGY_NAMES[s.energy.mode], Rules.FOCUS_NAMES[s.shields.focus], int(s.velocity.length()), int(s.f_max)]
 		elif h.state == "docked":
-			t += "Docked. Press F1 to buy a Fighter and launch.\n"
+			t += "Docked. Press Ctrl+F12 to buy a Fighter and launch.\n"
 		elif h.state == "dead":
 			t += "Destroyed. Respawning in %ds.\n" % int(ceil(h.respawn_t))
 	# Step 3: both teams (0 = Aurelian, 1 = Vhorr), then the tick cost.
@@ -53,12 +55,12 @@ static func text(world: World) -> String:
 	return t
 
 
-## The F1 key on the overlay: a docked human pilot with no ship chosen yet
+## The Ctrl+F12 key on the overlay: a docked human pilot with no ship chosen yet
 ## buys a Fighter, and a docked pilot then launches. Does nothing while
 ## flying or dead. main.gd checks that the human exists first.
 static func on_f1(world: World) -> void:
 	var h := world.human
 	if h.state == "docked":
 		if h.hull_id == "":
-			h.buy_hull("fighter", world.teams[h.team])
-		world.launch(h)
+			HumanCmd.run(world, "buy_hull", [Ships.DEFAULT_HULL])
+		HumanCmd.run(world, "launch")

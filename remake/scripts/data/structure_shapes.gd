@@ -103,7 +103,7 @@ const SHAPES := {
 					{"kind": "line", "pts": [Vector2(0.8, -0.95), Vector2(0.8, 0.95)]},
 				],
 			},
-			{"id": "pd_bow", "kind": "mount", "shade": 0, "attach": Vector2(12.6, 2.7), "mirror": true,
+			{"id": "pd_bow", "kind": "mount", "shade": 0, "attach": Vector2(11.025, 0), "mirror": false,
 				"weapon": "ms_pd",
 				"pts": [
 					Vector2(0.305, 0.126), Vector2(0.126, 0.305), Vector2(-0.126, 0.305), Vector2(-0.305, 0.126), Vector2(-0.305, -0.126), Vector2(-0.126, -0.305),
@@ -113,7 +113,7 @@ const SHAPES := {
 					{"kind": "dark", "pts": [Vector2(0.238, 0.099), Vector2(0.099, 0.238), Vector2(-0.099, 0.238), Vector2(-0.238, 0.099), Vector2(-0.238, -0.099), Vector2(-0.099, -0.238), Vector2(0.099, -0.238), Vector2(0.238, -0.099)]},
 				],
 			},
-			{"id": "pd_mid", "kind": "mount", "shade": 0, "attach": Vector2(2.25, 3.375), "mirror": true,
+			{"id": "pd_bow_2", "kind": "mount", "shade": 0, "attach": Vector2(7.875, 0), "mirror": false,
 				"weapon": "ms_pd",
 				"pts": [
 					Vector2(0.305, 0.126), Vector2(0.126, 0.305), Vector2(-0.126, 0.305), Vector2(-0.305, 0.126), Vector2(-0.305, -0.126), Vector2(-0.126, -0.305),
@@ -123,7 +123,37 @@ const SHAPES := {
 					{"kind": "dark", "pts": [Vector2(0.238, 0.099), Vector2(0.099, 0.238), Vector2(-0.099, 0.238), Vector2(-0.238, 0.099), Vector2(-0.238, -0.099), Vector2(-0.099, -0.238), Vector2(0.099, -0.238), Vector2(0.238, -0.099)]},
 				],
 			},
-			{"id": "pd_aft", "kind": "mount", "shade": 0, "attach": Vector2(-9, 2.925), "mirror": true,
+			{"id": "pd_mid", "kind": "mount", "shade": 0, "attach": Vector2(3.15, 0), "mirror": false,
+				"weapon": "ms_pd",
+				"pts": [
+					Vector2(0.305, 0.126), Vector2(0.126, 0.305), Vector2(-0.126, 0.305), Vector2(-0.305, 0.126), Vector2(-0.305, -0.126), Vector2(-0.126, -0.305),
+					Vector2(0.126, -0.305), Vector2(0.305, -0.126),
+				],
+				"marks": [
+					{"kind": "dark", "pts": [Vector2(0.238, 0.099), Vector2(0.099, 0.238), Vector2(-0.099, 0.238), Vector2(-0.238, 0.099), Vector2(-0.238, -0.099), Vector2(-0.099, -0.238), Vector2(0.099, -0.238), Vector2(0.238, -0.099)]},
+				],
+			},
+			{"id": "pd_mid_2", "kind": "mount", "shade": 0, "attach": Vector2(-3.15, 0), "mirror": false,
+				"weapon": "ms_pd",
+				"pts": [
+					Vector2(0.305, 0.126), Vector2(0.126, 0.305), Vector2(-0.126, 0.305), Vector2(-0.305, 0.126), Vector2(-0.305, -0.126), Vector2(-0.126, -0.305),
+					Vector2(0.126, -0.305), Vector2(0.305, -0.126),
+				],
+				"marks": [
+					{"kind": "dark", "pts": [Vector2(0.238, 0.099), Vector2(0.099, 0.238), Vector2(-0.099, 0.238), Vector2(-0.238, 0.099), Vector2(-0.238, -0.099), Vector2(-0.099, -0.238), Vector2(0.099, -0.238), Vector2(0.238, -0.099)]},
+				],
+			},
+			{"id": "pd_aft", "kind": "mount", "shade": 0, "attach": Vector2(-7.875, 0), "mirror": false,
+				"weapon": "ms_pd",
+				"pts": [
+					Vector2(0.305, 0.126), Vector2(0.126, 0.305), Vector2(-0.126, 0.305), Vector2(-0.305, 0.126), Vector2(-0.305, -0.126), Vector2(-0.126, -0.305),
+					Vector2(0.126, -0.305), Vector2(0.305, -0.126),
+				],
+				"marks": [
+					{"kind": "dark", "pts": [Vector2(0.238, 0.099), Vector2(0.099, 0.238), Vector2(-0.099, 0.238), Vector2(-0.238, 0.099), Vector2(-0.238, -0.099), Vector2(-0.099, -0.238), Vector2(0.099, -0.238), Vector2(0.238, -0.099)]},
+				],
+			},
+			{"id": "pd_aft_2", "kind": "mount", "shade": 0, "attach": Vector2(-11.025, 0), "mirror": false,
 				"weapon": "ms_pd",
 				"pts": [
 					Vector2(0.305, 0.126), Vector2(0.126, 0.305), Vector2(-0.126, 0.305), Vector2(-0.305, 0.126), Vector2(-0.305, -0.126), Vector2(-0.126, -0.305),
@@ -143,7 +173,7 @@ const SHAPES := {
 					{"kind": "dark", "pts": [Vector2(0.432, 0.179), Vector2(0.179, 0.432), Vector2(-0.179, 0.432), Vector2(-0.432, 0.179), Vector2(-0.432, -0.179), Vector2(-0.179, -0.432), Vector2(0.179, -0.432), Vector2(0.432, -0.179)]},
 				],
 			},
-			{"id": "pd_prow", "kind": "mount", "shade": 0, "attach": Vector2(15.75, 0), "mirror": false,
+			{"id": "pd_prow", "kind": "mount", "shade": 0, "attach": Vector2(16.2, 0), "mirror": false,
 				"weapon": "ms_pd",
 				"pts": [
 					Vector2(0.305, 0.126), Vector2(0.126, 0.305), Vector2(-0.126, 0.305), Vector2(-0.305, 0.126), Vector2(-0.305, -0.126), Vector2(-0.126, -0.305),
@@ -153,7 +183,17 @@ const SHAPES := {
 					{"kind": "dark", "pts": [Vector2(0.238, 0.099), Vector2(0.099, 0.238), Vector2(-0.099, 0.238), Vector2(-0.238, 0.099), Vector2(-0.238, -0.099), Vector2(-0.099, -0.238), Vector2(0.099, -0.238), Vector2(0.238, -0.099)]},
 				],
 			},
-			{"id": "pd_x_mid", "kind": "mount", "shade": 0, "attach": Vector2(-3.375, 3.6), "mirror": true,
+			{"id": "pd_x_mid", "kind": "mount", "shade": 0, "attach": Vector2(6.3, 0), "mirror": false,
+				"weapon": "ms_pd",
+				"pts": [
+					Vector2(0.305, 0.126), Vector2(0.126, 0.305), Vector2(-0.126, 0.305), Vector2(-0.305, 0.126), Vector2(-0.305, -0.126), Vector2(-0.126, -0.305),
+					Vector2(0.126, -0.305), Vector2(0.305, -0.126),
+				],
+				"marks": [
+					{"kind": "dark", "pts": [Vector2(0.238, 0.099), Vector2(0.099, 0.238), Vector2(-0.099, 0.238), Vector2(-0.238, 0.099), Vector2(-0.238, -0.099), Vector2(-0.099, -0.238), Vector2(0.099, -0.238), Vector2(0.238, -0.099)]},
+				],
+			},
+			{"id": "pd_x_mid_2", "kind": "mount", "shade": 0, "attach": Vector2(-6.3, 0), "mirror": false,
 				"weapon": "ms_pd",
 				"pts": [
 					Vector2(0.305, 0.126), Vector2(0.126, 0.305), Vector2(-0.126, 0.305), Vector2(-0.305, 0.126), Vector2(-0.305, -0.126), Vector2(-0.126, -0.305),
@@ -173,7 +213,7 @@ const SHAPES := {
 					{"kind": "dark", "pts": [Vector2(0.238, 0.099), Vector2(0.099, 0.238), Vector2(-0.099, 0.238), Vector2(-0.238, 0.099), Vector2(-0.238, -0.099), Vector2(-0.099, -0.238), Vector2(0.099, -0.238), Vector2(0.238, -0.099)]},
 				],
 			},
-			{"id": "flak_bow", "kind": "mount", "shade": 0, "attach": Vector2(10.125, 3.15), "mirror": true,
+			{"id": "flak_bow", "kind": "mount", "shade": 0, "attach": Vector2(4.725, 0), "mirror": false,
 				"weapon": "ms_flak",
 				"pts": [
 					Vector2(0.471, 0.195), Vector2(0.195, 0.471), Vector2(-0.195, 0.471), Vector2(-0.471, 0.195), Vector2(-0.471, -0.195), Vector2(-0.195, -0.471),
@@ -183,7 +223,27 @@ const SHAPES := {
 					{"kind": "dark", "pts": [Vector2(0.368, 0.152), Vector2(0.152, 0.368), Vector2(-0.152, 0.368), Vector2(-0.368, 0.152), Vector2(-0.368, -0.152), Vector2(-0.152, -0.368), Vector2(0.152, -0.368), Vector2(0.368, -0.152)]},
 				],
 			},
-			{"id": "flak_aft", "kind": "mount", "shade": 0, "attach": Vector2(-5.625, 3.375), "mirror": true,
+			{"id": "flak_bow_2", "kind": "mount", "shade": 0, "attach": Vector2(1.575, 0), "mirror": false,
+				"weapon": "ms_flak",
+				"pts": [
+					Vector2(0.471, 0.195), Vector2(0.195, 0.471), Vector2(-0.195, 0.471), Vector2(-0.471, 0.195), Vector2(-0.471, -0.195), Vector2(-0.195, -0.471),
+					Vector2(0.195, -0.471), Vector2(0.471, -0.195),
+				],
+				"marks": [
+					{"kind": "dark", "pts": [Vector2(0.368, 0.152), Vector2(0.152, 0.368), Vector2(-0.152, 0.368), Vector2(-0.368, 0.152), Vector2(-0.368, -0.152), Vector2(-0.152, -0.368), Vector2(0.152, -0.368), Vector2(0.368, -0.152)]},
+				],
+			},
+			{"id": "flak_aft", "kind": "mount", "shade": 0, "attach": Vector2(-1.575, 0), "mirror": false,
+				"weapon": "ms_flak",
+				"pts": [
+					Vector2(0.471, 0.195), Vector2(0.195, 0.471), Vector2(-0.195, 0.471), Vector2(-0.471, 0.195), Vector2(-0.471, -0.195), Vector2(-0.195, -0.471),
+					Vector2(0.195, -0.471), Vector2(0.471, -0.195),
+				],
+				"marks": [
+					{"kind": "dark", "pts": [Vector2(0.368, 0.152), Vector2(0.152, 0.368), Vector2(-0.152, 0.368), Vector2(-0.368, 0.152), Vector2(-0.368, -0.152), Vector2(-0.152, -0.368), Vector2(0.152, -0.368), Vector2(0.368, -0.152)]},
+				],
+			},
+			{"id": "flak_aft_2", "kind": "mount", "shade": 0, "attach": Vector2(-4.725, 0), "mirror": false,
 				"weapon": "ms_flak",
 				"pts": [
 					Vector2(0.471, 0.195), Vector2(0.195, 0.471), Vector2(-0.195, 0.471), Vector2(-0.471, 0.195), Vector2(-0.471, -0.195), Vector2(-0.195, -0.471),

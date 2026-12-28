@@ -2,8 +2,8 @@ class_name DoctrineFeature
 extends RefCounted
 ## WHAT THIS IS: the feature module for idea C5, Fleet Doctrine (variant
 ## doctrine:on): a repeatable research for the admiral, so a rich treasury
-## always has something to buy. FLAG for the user: this is a repeatable
-## money sink (up to 10 levels); the progress notes left sinks to the user.
+## always has something to buy. FLAG for the designer: this is a repeatable
+## money sink (up to 10 levels); the progress notes left sinks to the designer.
 ##
 ## HOW IT WORKS: the admiral may research "Fleet Doctrine" again and again,
 ## up to level 10. Level n+1 costs 1,500 x 1.35^n credits from the treasury
@@ -84,7 +84,7 @@ func blocker(team: int) -> String:
 		return "Needs the Research Module"
 	var price := cost_for(ts.doctrine_level)
 	if not ts.can_afford(price):
-		return "Not enough in the team treasury (%d short)" % int(ceil(price - ts.treasury))
+		return "Not enough team funds (%d short)" % int(ceil(price - ts.treasury))
 	return ""
 
 
@@ -173,7 +173,7 @@ static func refresh_card(b: AdmiralBoard) -> void:
 	if float(f.left[b.team]) >= 0.0:
 		text += "  ·  level %d in %ds" % [ts.doctrine_level + 1, int(ceil(float(f.left[b.team])))]
 	elif ts.doctrine_level < MAX_LEVEL:
-		text += "  ·  next: %d credits" % int(cost_for(ts.doctrine_level))
+		text += "  ·  next: %d team funds" % int(cost_for(ts.doctrine_level))
 	if why != "" and float(f.left[b.team]) < 0.0:
 		text += "  ·  " + why
 	btn.text = text

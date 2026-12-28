@@ -1,0 +1,47 @@
+{
+  "format": "halcyon-map",
+  "version": 1,
+  "id": "half_turn_test",
+  "name": "Half-turn test",
+  "size": [12000, 12000],
+  "seed": 4141,
+  "symmetry": "half_turn",
+  "lane_partner": {"top": "bot", "mid": "mid", "bot": "top"},
+  "rocks_breakable": true,
+  "motherships": [{"team": 0, "pos": [1000, 11000], "facing_eighths": -1}],
+  "base_clear_radius": 1500,
+  "lanes": [
+    {"id": "top", "label": "Top lane", "half": 600, "points": [[1000, 11000], [1500, 9000], [1500, 1500], [9000, 1500], [11000, 1000]]},
+    {"id": "mid", "label": "Mid lane", "half": 900, "points": [[1000, 11000], [11000, 1000]]},
+    {"id": "bot", "label": "Bottom lane", "half": 600, "points": [[1000, 11000], [3000, 10500], [10500, 10500], [10500, 3000], [11000, 1000]]}
+  ],
+  "sites": [
+    {"id": "h_top_outer", "lane": "top", "kind": "outer", "pos": [1700, 5000]},
+    {"id": "h_mid_outer", "lane": "mid", "kind": "outer", "pos": [5000, 7000]},
+    {"id": "h_bot_outer", "lane": "bot", "kind": "outer", "pos": [7000, 10300]}
+  ],
+  "stations": [
+    {"id": "s_top", "lane": "top", "pos": [1350, 8000]},
+    {"id": "s_mid", "lane": "mid", "pos": [3000, 9000]},
+    {"id": "s_bot", "lane": "bot", "pos": [4000, 10650]}
+  ],
+  "nodes": [
+    {"id": "h_j1", "name": "Halcyon Test Jungle", "kind": "jungle_team", "lane": "top", "quad": "tl", "pos": [3500, 6500], "value_milli": 1000, "slots": 1, "ore": 2, "gate": "e_1", "slot_dir": [0, -1]}
+  ],
+  "camps": [
+    {"id": "tl_a", "type": "gunship", "quad": "tl", "pos": [3000, 4500]}
+  ],
+  "camps_centre": [],
+  "camps_extra": [],
+  "entrances": [
+    {"id": "e_1", "quad": "tl", "lane_pt": [1500, 6500], "inside": [2600, 6500]}
+  ],
+  "cover": [
+    {"id": "pocket_t1", "kind": "pocket", "pos": [4000, 8000], "size": [800, 600], "rot_deg": 45}
+  ],
+  "boss_spots": [],
+  "keep_clear": [],
+  "generate": {"jungle": false, "edge": false, "walls": false, "fill": false},
+  "rocks": [[3000, 7000, 200, 1], [6000, 6000, 150, 1], [6001, 6000, 100, 1], [8000, 9000, 250, 2]],
+  "rocks_unpaired": [[9000, 3000, 150, 1]]
+}

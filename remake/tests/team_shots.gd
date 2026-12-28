@@ -6,7 +6,7 @@ extends Node
 ## board). It plays for about two minutes of match time, then quits.
 ##
 ## HOW IT WORKS: setup() waits for the HUD. A pilot is photographed in the open
-## hangar first, on each of its four tabs (Ships, Ship Module, Pilot Gear,
+## hangar first, on each of its four tabs (Ships, Parts, Pilot Gear,
 ## Kits), then launches a Fighter, and a computer pilot brain (PilotAI) flies
 ## it from then on, so the match is alive around the pictures; an Admiral
 ## opens the board's Research and Build tabs, closes it, and the match goes on
@@ -111,7 +111,7 @@ func _take(shot_name: String) -> void:
 		await get_tree().process_frame
 	if world.human_role == "pilot" and hud.hangar != null:
 		if shot_name.contains("hangar_ship_module"):
-			hud.hangar._set_tab("Modules")
+			hud.hangar._set_tab("Parts")
 		elif shot_name.contains("hangar_pilot_gear"):
 			hud.hangar._set_tab("Gear")
 		elif shot_name.contains("hangar_kits"):

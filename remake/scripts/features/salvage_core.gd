@@ -9,8 +9,9 @@ extends RefCounted
 ##
 ## HOW IT WORKS:
 ##   - At match start install() takes, in every quarter, the carrier camp
-##     nearest the connector (the original "_b" camp; the extra camp of the
-##     camp4 variant is never used) and makes it a "battleship"
+##     nearest the centre line (the original "_b" camp; the extra camp of the
+##     camp4 variant and the camps on the centre line are never used) and makes
+##     it a "battleship"
 ##     (Jungle.CAMPS["battleship"]): 4,000 hull, three guns of 2 shots per
 ##     second x 12 damage and 1,000 reach, up to three snub fighters (a new
 ##     one every 10 seconds while it fights), a reward of 450 credits shared
@@ -86,19 +87,21 @@ func install(w: World) -> void:
 	w.tick_hooks.append(Callable(self, "tick"))
 
 
-## Turn the carrier camp nearest the connector in every quarter into a
+## Turn the carrier camp nearest the centre line in every quarter into a
 ## "battleship" camp, replacing the derelict that stands there now. Does
 ## nothing when the match has no jungle camps (the --no-jungle test switch).
 func _convert_camps() -> void:
 	var jd := world.jungle_director
-	# Step 1: per quarter, the carrier camp nearest the centre line (the
-	# connector), ignoring the camp4 variant's extra "_d" camps.
+	# Step 1: per quarter, the carrier camp nearest the centre line, ignoring
+	# the camp4 variant's extra "_d" camps and the camps on the centre line.
 	var best := {}
 	for id: String in jd.camps:
 		var info: Dictionary = jd.camps[id]["info"]
 		if str(info["type"]) != "carrier" or id.ends_with("_d"):
 			continue
 		var q := str(info["quad"])
+		if q == "tc" or q == "bc":
+			continue
 		var x := absf((info["pos"] as Vector2).x - MapLayout.CX)
 		if not best.has(q) or x < absf(((jd.camps[best[q]]["info"] as Dictionary)["pos"] as Vector2).x - MapLayout.CX):
 			best[q] = id
@@ -189,10 +192,10 @@ func pilot_think(brain: PilotAI, ship: Ship) -> bool:
 			battleships.remove_at(i)
 	if battleships.is_empty():
 		return false
-	if brain.state == "jungle" and brain.profile.role == "jungle":
+	if PilotGoals.in_jungle(brain) and brain.profile.role == "jungle":
 		_jungler_pick(brain, ship)
 		return false
-	if brain.state == "lane" and ship.hull_frac() >= 0.5 and brain.fallback_t <= 0.0:
+	if (brain.state == "lane" or (brain.state == "jungle" and brain.goals.helping_lane)) and ship.hull_frac() >= 0.5 and brain.fallback_t <= 0.0:
 		for b: Derelict in battleships:
 			if _helps(brain, ship, b):
 				TfjKit.attack_derelict(brain, ship, b)
@@ -210,7 +213,7 @@ func _jungler_pick(brain: PilotAI, ship: Ship) -> void:
 	var best: Derelict = null
 	var bd := INF
 	for b: Derelict in battleships:
-		var mine := (b.global_position.x < MapLayout.CX) == (ship.team == Rules.HALCYON)
+		var mine := MapLayout.home_side(b.global_position) == ship.team
 		var d := b.global_position.distance_to(ship.global_position) + (0.0 if mine else 6000.0)
 		if d < bd:
 			bd = d

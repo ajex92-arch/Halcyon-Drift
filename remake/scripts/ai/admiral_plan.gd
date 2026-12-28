@@ -11,8 +11,8 @@ extends RefCounted
 ## research queue is full) may be jumped over, but only a few steps ahead
 ## (LOOKAHEAD), so the list mostly keeps its order.
 ##
-## WHO USES IT: AdmiralAI.tick() calls AdmiralPlan.next_step(), then pays
-## for the step with AdmiralCommand.build_facility() or
+## WHO USES IT: AdmiralAI.tick() calls AdmiralPlan.next_step(), then queues
+## the step with AdmiralCommand.build_facility() or
 ## AdmiralCommand.research(). The ids and prices come from Tech.FACILITIES
 ## and Tech.TECHS (scripts/data/tech.gd). TeamState (scripts/team/
 ## team_state.gd) says what is done, under way, or blocked.
@@ -25,14 +25,14 @@ extends RefCounted
 ##   "f" = a facility, a module built onto our mothership (Tech.FACILITIES),
 ##   "t" = a tech, a research upgrade (Tech.TECHS).
 ## The steps are taken from top to bottom. The Fleet Command Module ("fleet")
-## is left out on purpose (see AdmiralFleetCommand for why).
+## is left out on purpose: it has no job now.
 const PLAN := [
 	["f", "research"], ["t", "fusionBombs"], ["t", "repairBays"], ["t", "corvetteChassis"],
 	["f", "platform"], ["f", "corvette"], ["t", "platformMissiles"], ["t", "lanceBeams"],
 	["t", "fighterDrive1"], ["t", "commandSystems"], ["t", "repairDrones2"], ["t", "frigateChassis"],
 	["f", "frigate"], ["t", "improvedBombs"], ["t", "droneArmor1"], ["t", "msHull1"], ["t", "ionCannons"],
 	["t", "bayDefenses"], ["f", "sensors"], ["t", "platformArmor1"], ["t", "corvetteArmor1"],
-	["t", "frigateArmor1"], ["t", "repairDrones3"], ["f", "capital"], ["t", "destroyerChassis"],
+	["t", "frigateArmor1"], ["t", "repairDrones3"], ["t", "torpedoArmor"], ["f", "capital"], ["t", "destroyerChassis"],
 	["t", "msShield1"], ["t", "msPd2"], ["t", "pilotStipend"], ["t", "fireControl"], ["t", "msFlak"],
 	["t", "frigateDrive1"], ["t", "msHeavy1"], ["t", "capitalArmor1"], ["t", "repairDrones4"],
 	["t", "battlecruiserChassis"], ["t", "waveArmor1"], ["t", "msHull2"], ["t", "msHeavy2"], ["t", "escortWing"],
@@ -45,14 +45,22 @@ const PLAN := [
 ## from the first one, so the plan's order holds. (Playtest: without this
 ## limit it jumped straight to the Hyperspace Module while frigates were
 ## still locked.)
-const LOOKAHEAD := 4
+const LOOKAHEAD := AdmiralProfileData.TABLE["plan_lookahead"][0] / 1000.0
 
 
 ## The next PLAN step we could start right now, ignoring the price. Returns
 ## {"kind": "f" or "t", "id": the facility or tech id, "cost": its price in
 ## credits}, or {} (an empty dictionary) when there is nothing to start.
 ## `ts` is our team's shared state: money, what is built and researched.
-static func next_step(ts: TeamState) -> Dictionary:
+##
+## `front` is a list of steps put in front of the plan (a preset's research
+## order, AdmiralProfileData.PRESET_PLANS), empty for a normal Admiral. A front
+## step that is finished or under way is skipped, one that is blocked is
+## skipped too and does not count against `lookahead` (at the start of a match
+## every research step is blocked until the Research Module stands, so counting
+## them would hide the module itself); an open one is taken at once. The steps
+## behind the front are read exactly as without it.
+static func next_step(ts: TeamState, lookahead: float = LOOKAHEAD, front: Array = []) -> Dictionary:
 	# How many unfinished steps we have looked at so far.
 	var pending := 0
 	# A feature may give the team its own order (TeamState.plan_override,
@@ -62,7 +70,19 @@ static func next_step(ts: TeamState) -> Dictionary:
 	var plan: Array = PLAN if ts.plan_override.is_empty() else ts.plan_override
 	if ts.plan_hook.is_valid():
 		plan = ts.plan_hook.call(ts, plan)
+	# With a human pilot in the match every computer Admiral takes the Light
+	# Bomber's own research first, so neither side pays for it alone. It is asked
+	# at each call (a seat can change hands) and goes ahead of a preset's steps.
+	var ahead: Array = front
+	if TeamView.human_pilot_in_match(ts.world):
+		ahead = [["t", "lancetTorps"]] + front
+	# A preset's own steps go in front of whatever order that left.
+	var front_size := ahead.size()
+	if front_size > 0:
+		plan = ahead + plan
+	var place := -1
 	for s: Array in plan:
+		place += 1
 		var kind: String = s[0]
 		var id: String = s[1]
 		# Step 1: skip steps that are finished or already under way.
@@ -72,10 +92,12 @@ static func next_step(ts: TeamState) -> Dictionary:
 		elif ts.done.has(id) or ts.is_researching(id):
 			continue
 		# Step 2: this one still needs doing. Past LOOKAHEAD of these we stop
-		# looking, so a far-later step never jumps the queue.
-		pending += 1
-		if pending > LOOKAHEAD:
-			return {}
+		# looking, so a far-later step never jumps the queue. A front step is
+		# not counted: it is either taken now or skipped as blocked.
+		if place >= front_size:
+			pending += 1
+			if pending > lookahead:
+				return {}
 		# Step 3: a facility. Take it if nothing blocks it (it has its
 		# prerequisites and the build queue has room).
 		if kind == "f":

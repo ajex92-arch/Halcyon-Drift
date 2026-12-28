@@ -104,9 +104,9 @@ func _on_feed(text: String, _tone: String, _team: int) -> void:
 func _fire() -> void:
 	match scenario:
 		"breach":
-			# Destroy Cinder's top-lane inner turrets (by name of the node).
+			# Destroy Cinder's top-lane inhibitor turret (by kind of the node).
 			for t: Turret in world.turrets.duplicate():
-				if t.team == Rules.CINDER and t.node != null and t.node.node_kind == "inner" and t.node.lane == "top":
+				if t.team == Rules.CINDER and t.node != null and t.node.node_kind == "inhibitor" and t.node.lane == "top":
 					world.combat.kill(t, DamageInfo.from_unit(null, 1.0, Rules.W_BOLT, t.global_position))
 		"laststand":
 			var ms := world.mothership(Rules.CINDER)

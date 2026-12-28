@@ -1,7 +1,7 @@
 class_name RecallBar
 extends Control
 ## WHAT THIS IS: the small bar on the HUD that counts down the human pilot's
-## recall (the Recall feature, key T). It is only on the screen while a
+## recall (the Recall feature, the period key). It is only on the screen while a
 ## recall is running.
 ##
 ## HOW IT WORKS: every frame it asks the feature for the human's progress

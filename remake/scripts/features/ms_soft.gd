@@ -7,8 +7,8 @@ extends RefCounted
 ## its tests/ms_duel.gd table (winners and hull left) is reported.
 ##
 ## HOW IT WORKS: the variant has three values besides "off" (the default):
-##   "hull"     both motherships have 0.75 times their hull (12,000 instead of
-##              16,000 before research). Research and the late-game setup
+##   "hull"     both motherships have 0.75 times their hull (15,600 instead of
+##              20,800 before research). Research and the late-game setup
 ##              build on the smaller base, so every later hull is 25% smaller.
 ##   "shield"   both motherships have 0.5 times their shield (3,000 instead of
 ##              6,000 before research); its refill speed is unchanged.

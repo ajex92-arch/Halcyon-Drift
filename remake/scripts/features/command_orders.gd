@@ -95,7 +95,7 @@ static func blocker(world: World, id: String, team: int, p: Vector2) -> String:
 	var cost := cost_of(d, team)
 	var ts := world.teams[team]
 	if not ts.can_afford(cost):
-		return "Not enough in the team treasury (%d short)" % int(ceil(cost - ts.treasury))
+		return "Not enough team funds (%d short)" % int(ceil(cost - ts.treasury))
 	# Step 3: the order's own rules.
 	if d.has("blocker"):
 		return str((d["blocker"] as Callable).call(team, p))
@@ -221,9 +221,9 @@ static func draw_marks(ov: CommandOverlay, vt: int, px: float) -> void:
 			CommandOverlayDraw._label(ov, p + Vector2(0, -r - 30.0 * px), str(m["label"]), col, px)
 
 
-## Draw every mark `vt` can see on the minimap `mm`: a ring as big as the
+## Draw every mark `vt` can see on the minimap `mm`, on its canvas `ci`: a ring as big as the
 ## mark (but at least 3 pixels), or a small diamond for a bounty.
-static func draw_minimap(mm: Minimap, vt: int) -> void:
+static func draw_minimap(mm: Minimap, vt: int, ci: CanvasItem) -> void:
 	var world := mm.world
 	for m: Dictionary in world.command.marks:
 		if world.time >= float(m["until"]) or not mark_visible(m, vt):
@@ -232,9 +232,9 @@ static func draw_minimap(mm: Minimap, vt: int) -> void:
 		var col: Color = m["col"]
 		if str(m.get("kind", "ring")) == "gold":
 			var s := 4.0
-			mm.draw_polyline(PackedVector2Array([c + Vector2(0, -s), c + Vector2(s, 0), c + Vector2(0, s), c + Vector2(-s, 0), c + Vector2(0, -s)]), col, 1.5, true)
+			ci.draw_polyline(PackedVector2Array([c + Vector2(0, -s), c + Vector2(s, 0), c + Vector2(0, s), c + Vector2(-s, 0), c + Vector2(0, -s)]), col, 1.5, true)
 		else:
-			mm.draw_arc(c, maxf(3.0, float(m["r"]) * mm.k), 0.0, TAU, 20, col, 1.5, true)
+			ci.draw_arc(c, maxf(3.0, float(m["r"]) * mm.k), 0.0, TAU, 20, col, 1.5, true)
 
 
 # --- tags and help -----------------------------------------------------------------------------

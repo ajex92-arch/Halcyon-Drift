@@ -15,7 +15,7 @@ extends Node
 ## It ends with "admiral_fork_probe: N failures" and quits.
 ##
 ## HOW TO RUN IT (from the fork's folder):
-##   godot --headless --path . --fixed-fps 60 -- --all-ai --seed=7 --no-pilots --no-jungle --no-admiral-ai --test=admiral_fork_probe --variant=assets:full,orders:on,fortify:on,ms_move:both,mutiny:on
+##   godot --headless --path . --fixed-fps 60 -- --all-ai --seed=7 --no-pilots --no-jungle --no-admiral-ai --test=admiral_fork_probe --variant=assets:full,orders:on,fortify:on,ms_move:both,mutiny:on,bounties:off
 ## (also with --variant=assets:xray to check the see-through-asteroids
 ## Sweep). Both flags and the list may be changed; a feature that is not in
 ## the list is skipped.
@@ -29,7 +29,7 @@ var world: World
 ## How many checks failed so far.
 var fails := 0
 ## A test spot in open space (world units), where Halcyon test ships stand.
-const SPOT := Vector2(9000, 13000)
+static var SPOT := Vector2(9000, MapLayout.CY)
 
 
 ## main.gd calls this once, right after the World is built: stop the minion
@@ -92,7 +92,7 @@ func hit(u: Unit, amount: float, src: Unit) -> void:
 ## line S-E must cross a rock, else it must be clear. Returns [A, S, E] or
 ## an empty list when this map has no such place among the candidates.
 func find_layout(want_blocked: bool) -> Array:
-	var spots := [SPOT, Vector2(20000, 13000), Vector2(30000, 13000), Vector2(14000, 6000), Vector2(14000, 20000), Vector2(26000, 6000), Vector2(26000, 20000)]
+	var spots := [SPOT, Vector2(MapLayout.CX, MapLayout.CY - 3000.0), Vector2(30000, MapLayout.CY), Vector2(14000, 4200), Vector2(14000, 27000), Vector2(26000, 4200), Vector2(26000, 27000)]
 	for a: Vector2 in spots:
 		for k in 8:
 			var s: Vector2 = a + Vector2.from_angle(TAU * float(k) / 8.0) * 1500.0
@@ -140,6 +140,13 @@ func run() -> void:
 ## Sensor Sweep: it lights the fog around its spot (rocks block it, unless
 ## the variant is "xray"), costs 250 and then recharges.
 func check_sweep() -> void:
+	# The lane turrets and the defense posts that stand from the start see 1,500
+	# to 1,800 around them: take them away quietly, so only the check's own ships
+	# light the fog.
+	for t in world.turrets.duplicate():
+		world.combat.kill_silently(t)
+	for dp in world.posts.duplicate():
+		world.combat.kill_silently(dp)
 	var xray := Game.variant("assets") == "xray"
 	var layout := find_layout(xray)
 	if layout.is_empty():
@@ -229,10 +236,15 @@ func check_barrage() -> void:
 		world.combat.kill_silently(enemy)
 
 
-## The first node of kind `kind` ("inner" or "middle") on `side`.
+## The first node of kind `kind` ("inner" is a lane site) on `side`, with the
+## turret that stands on a lane site from the start taken away quietly (no
+## reward, no lock), so the check can put its own turret on the slot.
 func node_of(kind: String, side: int) -> ResourceNode:
 	for n: ResourceNode in world.nodes:
 		if n.node_kind == kind and n.side == side:
+			for old: Variant in n.slots.duplicate():
+				if old != null and is_instance_valid(old) and old.alive:
+					world.combat.kill_silently(old)
 			return n
 	return null
 

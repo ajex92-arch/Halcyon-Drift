@@ -1,7 +1,7 @@
 extends Node
 ## WHAT THIS IS: the "income probe": a small measuring tool that follows the
 ## money pilots earn in an AI-vs-AI match, source by source (added for T-25,
-## assist money). It answers: how many credits did each
+## assist money in the user test fork). It answers: how many credits did each
 ## team's pilots earn from last hits on minions, from helping on minions, from
 ## pilot kills, from helping on pilot kills, from jungle camps, turrets,
 ## ore and the steady trickle, and how often did a last hit have helpers?

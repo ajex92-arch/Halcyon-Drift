@@ -14,7 +14,9 @@ extends RefCounted
 ##     damage when the damage modifiers are removed).
 ##   - area(): a blast at a point hurts every enemy unit whose edge is within
 ##     the blast radius: full damage within half the radius, then less and
-##     less, down to half damage at the very edge. An enemy mothership whose
+##     less, down to half damage at the very edge. A flak burst also gives each
+##     victim only the share that fits its size and speed (BlastScale), before
+##     the shield sees the hit. An enemy mothership whose
 ##     hull is within the radius takes a flat half damage; with the damage
 ##     modifiers removed it takes the same falloff as every other target,
 ##     measured from its hull.
@@ -44,8 +46,10 @@ func _init(owner: Combat) -> void:
 ## `length` world units long, fired by unit `src`, with raw damage `dmg` of
 ## weapon kind `kind`. It hurts the first enemy unit on its line; when an
 ## asteroid comes first and `cuts` is true, it chips the asteroid instead.
-## Returns the point where the beam stops.
-func beam(src: Unit, from: Vector2, dir: Vector2, length: float, dmg: float, kind: int, cuts: bool) -> Vector2:
+## Returns the point where the beam stops. `strength` is the beam's strength against
+## armour (half its damage per second); 0 = not set, and the tick's damage counts.
+## A unit that died since the hash was filled may be freed but still stand in it, so each entry is checked before it is read.
+func beam(src: Unit, from: Vector2, dir: Vector2, length: float, dmg: float, kind: int, cuts: bool, strength: float = 0.0) -> Vector2:
 	# Step 1: the beam's line, and the first asteroid on it. best_t says
 	# where along the line the first hit is (0 = start, 1 = full length).
 	var to := from + dir * length
@@ -57,7 +61,10 @@ func beam(src: Unit, from: Vector2, dir: Vector2, length: float, dmg: float, kin
 	# Step 2: the first enemy unit before that, searching the spatial hash
 	# around the middle of the line.
 	var mid := (from + to) * 0.5
-	for u: Unit in world.unit_hash.query(mid, length * 0.5 + Projectiles.MAX_UNIT_RADIUS, _scratch):
+	for beam_v: Variant in world.unit_hash.query(mid, length * 0.5 + Projectiles.MAX_UNIT_RADIUS, _scratch):
+		if beam_v == null or not is_instance_valid(beam_v):
+			continue
+		var u := beam_v as Unit
 		if not u.alive or u.team == src.team:
 			continue
 		if src.team == Rules.NEUTRAL and u.team == Rules.NEUTRAL:
@@ -77,6 +84,11 @@ func beam(src: Unit, from: Vector2, dir: Vector2, length: float, dmg: float, kin
 	var end := from.lerp(to, best_t)
 	if best != null:
 		var info := DamageInfo.from_unit(src, dmg, kind, from)
+		info.strength = strength
+		# A capsule hull is hit at the point the beam touched it (the bolt does the
+		# same), not by the bearing from the muzzle.
+		if best.hit_r > 0.0:
+			info.impact = end
 		combat.apply_damage(best, info)
 	elif not hit.is_empty() and cuts:
 		# A rock takes the beam's damage times Rules.ASTEROID_MULT, or all of
@@ -93,17 +105,21 @@ func beam(src: Unit, from: Vector2, dir: Vector2, length: float, dmg: float, kin
 ## damage, weapon kind, who fired). Each victim gets its own copy of the
 ## note with the amount scaled by distance, coming from `pos` (so the
 ## shield zone facing the blast takes it).
+## A unit that died since the hash was filled may be freed but still stand in it, so each entry is checked before it is read.
 func area(src_info: DamageInfo, pos: Vector2, r: float, exclude_team: int) -> void:
 	# The search adds the biggest unit radius: the edge of a big hull can be inside
 	# the blast while its centre is not.
-	for u: Unit in world.unit_hash.query(pos, r + Projectiles.MAX_UNIT_RADIUS, _scratch):
+	for area_v: Variant in world.unit_hash.query(pos, r + Projectiles.MAX_UNIT_RADIUS, _scratch):
+		if area_v == null or not is_instance_valid(area_v):
+			continue
+		var u := area_v as Unit
 		if not u.alive or u.team == exclude_team:
 			continue
 		if exclude_team == Rules.NEUTRAL and u.team == Rules.NEUTRAL:
 			continue
-		# How far the blast centre is from the unit's edge (the size shots see,
-		# Unit.hit_radius()).
-		var d := pos.distance_to(u.global_position) - u.hit_radius()
+		# How far the blast centre is from the unit's edge (the shape shots see:
+		# the circle of Unit.hit_radius(), or a capsule hull's capsule).
+		var d := u.edge_dist(pos)
 		if d > r:
 			continue
 		# Full damage (k = 1) up to half the radius, then sliding down to
@@ -121,7 +137,14 @@ func area(src_info: DamageInfo, pos: Vector2, r: float, exclude_team: int) -> vo
 		info.source_is_pilot = src_info.source_is_pilot
 		info.source_profile = src_info.source_profile
 		info.from_pos = pos
+		info.impact = pos
 		info.small_bonus = src_info.small_bonus
+		info.pierce = src_info.pierce
+		# Flak: this victim takes the share that fits its size and speed.
+		info.blast_size = src_info.blast_size
+		info.blast_speed = src_info.blast_speed
+		info.blast_curve = src_info.blast_curve
+		BlastScale.apply(info, u)
 		combat.apply_damage(u, info)
 	# Enemy motherships (not in the hash) whose hull is within the radius
 	# take a flat half damage, or, with the damage modifiers removed, the
@@ -146,4 +169,10 @@ func area(src_info: DamageInfo, pos: Vector2, r: float, exclude_team: int) -> vo
 			info.source_profile = src_info.source_profile
 			info.source_uid = src_info.source_uid
 			info.from_pos = pos
+			info.impact = pos
+			info.pierce = src_info.pierce
+			info.blast_size = src_info.blast_size
+			info.blast_speed = src_info.blast_speed
+			info.blast_curve = src_info.blast_curve
+			BlastScale.apply(info, ms)
 			combat.apply_damage(ms, info)

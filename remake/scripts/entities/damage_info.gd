@@ -7,8 +7,8 @@ extends RefCounted
 ## Combat.apply_damage(). `amount` is the raw damage BEFORE the damage table
 ## (Rules.damage_mult; not applied at all while the damage modifiers are
 ## removed), the shield zones and the resistances; Combat works those out.
-## The note then travels on: Unit.take_hit() reads `from_pos` to
-## pick the shield zone that was hit, Unit.log_damage() reads the source
+## The note then travels on: Unit.take_hit() reads `from_pos` (or `impact`) to
+## pick the shield zone and the armour section that were hit, and `strength` for the armour, Unit.log_damage() reads the source
 ## fields to remember the attacker, and on a kill the same note goes to
 ## Economy and to the victim's on_killed().
 ##
@@ -45,6 +45,10 @@ var source_size := Rules.SIZE_SMALL
 var source_is_minion := false
 ## True when a pilot ship (human or AI pilot) dealt the hit.
 var source_is_pilot := false
+## True for the note of a slow death (ShipLife.slow_note()): no hit, the drain took the last of the crew.
+var slow := false
+## True for the end of an abandoned ship's wreck (ShipWreck.finish()): its captain left alive, so it is no pilot's death.
+var wreck := false
 ## The PilotProfile of that pilot, if any (for bounties and assists).
 var source_profile: RefCounted = null
 ## Where the hit came from (world position). The shield zone facing this
@@ -54,6 +58,33 @@ var from_pos := Vector2.ZERO
 ## twin autocannon has 1.25). 1.0 = none. CombatScaling applies it only while
 ## the damage modifiers are kept.
 var small_bonus := 1.0
+## The share (0..1) of the hit that skips the target's shields and goes
+## straight to its hull (the weapon's "pierce" percent in Weapons, divided by
+## 100). 0 = the shields soak the hit first; 1 = all of it skips them.
+var pierce := 0.0
+## The blast size (world units) of the weapon that dealt the hit, or 0 when it
+## is not a blast weapon (every weapon but the torpedoes and the flak). BlastScale
+## compares it with the size of what is hit.
+var blast_size := 0
+## The blast speed (world units per second) of that weapon; BlastScale compares
+## it with the speed of what is hit.
+var blast_speed := 0
+## Which lookup table of BlastScale the weapon uses.
+var blast_curve := 0
+## The strength of the shot against armour, in damage points: how hard the weapon
+## hits (a beam counts half its damage per second). 0 = not set, and the hit's own
+## amount is its strength. Only Unit.take_hit() reads it.
+var strength := 0.0
+## Where the hit touched the target (world position): the armour section is picked
+## from it. Vector2.INF = not set, and from_pos is used (the point the shield zone
+## is picked from).
+var impact := Vector2.INF
+
+
+## The point the armour section and the shield zone are picked from: impact when it
+## is set, else from_pos.
+func impact_point() -> Vector2:
+	return impact if impact.is_finite() else from_pos
 
 
 ## Build a DamageInfo for a hit by unit `src` (which may be null, e.g. for
@@ -65,6 +96,7 @@ static func from_unit(src: Unit, amount_value: float, kind_value: int, from: Vec
 	d.amount = amount_value
 	d.kind = kind_value
 	d.from_pos = from
+	d.impact = from
 	# Copy who fired, if the attacker still exists.
 	if src != null and is_instance_valid(src):
 		d.source = src

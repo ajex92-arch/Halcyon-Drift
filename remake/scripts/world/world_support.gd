@@ -5,6 +5,8 @@ extends RefCounted
 ## "paints" enemy ships so that torpedoes hurt them more (while the damage
 ## modifiers are kept; with them removed the mark is still made but changes no
 ## damage).
+## A ship that carries a fitted part with the stat "aura" (the Command array) gives
+## friends the same buff, but paints no enemy: the paint stays the Support hull's own.
 ##
 ## HOW IT WORKS: every 0.25 s, for each live aura ship:
 ##   - every other friendly pilot ship within 900 world units gets the
@@ -43,13 +45,18 @@ func tick(dt: float) -> void:
 
 ## Support corvettes: buff nearby allies, paint enemies for bombers (see
 ## HOW IT WORKS at the top).
+## A unit that died since the hash was filled may be freed but still stand in it, so each entry is checked before it is read.
 func support_pass() -> void:
 	for s in world.ships:
 		# Only live ships with an aura.
-		if not s.alive or not s.def.get("aura", false):
+		var hull_aura := bool(s.def.get("aura", false))
+		if not s.alive or not (hull_aura or s.stats.g("aura") > 0.0):
 			continue
 		# Look at every pilot ship within 1800 world units (except itself).
-		for u: Unit in world.unit_hash.query(s.global_position, 1800.0, scratch):
+		for sup_v: Variant in world.unit_hash.query(s.global_position, 1800.0, scratch):
+			if sup_v == null or not is_instance_valid(sup_v):
+				continue
+			var u := sup_v as Unit
 			if not (u is Ship) or not u.alive or u == s:
 				continue
 			var d := u.global_position.distance_to(s.global_position)
@@ -58,6 +65,6 @@ func support_pass() -> void:
 				if (u as Ship).support_t <= 0.0:
 					(u as Ship).stats_dirty = true
 				(u as Ship).support_t = 0.6
-			# An enemy within 1800: painted.
-			elif u.team != s.team and d < 1800.0:
+			# An enemy within 1800: painted, by a Support hull only (a fitted part's aura paints no one).
+			elif u.team != s.team and d < 1800.0 and hull_aura:
 				(u as Ship).paint_t = 1.5

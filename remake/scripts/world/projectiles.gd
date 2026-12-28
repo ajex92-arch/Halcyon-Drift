@@ -23,7 +23,9 @@ extends Node2D
 ##      e. the first enemy unit or mothership on the line is hit
 ##         (ProjectilesHitScan);
 ##      f. a hit does its damage and makes sparks (ProjectilesImpact). Flak
-##         bursts for area damage instead, also when it runs out of time;
+##         bursts for area damage instead, also when it runs out of time. A
+##         Bomber's torpedo that has not yet flown its arming distance does
+##         nothing when it touches something (a dud);
 ##      g. a round that is out of time or off the map disappears.
 ##   4. The list of active slots is rebuilt without the dead ones.
 ##
@@ -59,20 +61,30 @@ extends Node2D
 ## How far (world units) around a round's line we search the spatial hash:
 ## enough for units up to this radius (60); the size shots see, hit_radius(),
 ## is the radius, except for the small pilot ships, which count 1.1 times
-## bigger (at most 18.7), far inside it. Units bigger than this also go
+## bigger (at most 18.7), far inside it. Units whose hit shape reaches farther
+## than this from the centre (Unit.hit_reach()) also go
 ## into World.big_hash (WorldRegistry uses this same number), which we
 ## search BIG_PAD further. That keeps the main search to 1-2 hash cells.
 const HASH_PAD := 60.0
 ## Extra search distance (world units) for World.big_hash. HASH_PAD plus this
-## (260) must be at least the radius of the biggest hull (the Battlecruiser,
-## 240), or a round that only grazes the rim of that hull's hit circle is not
-## found.
-const BIG_PAD := 200.0
-## The radius (world units) of the biggest unit the spatial hashes must still
-## find by its edge: HASH_PAD plus BIG_PAD. A search that adds a unit's radius
-## to its range (to see a unit whose edge is in range but whose centre is not)
-## uses this as the margin it leaves for that radius.
+## (470) must be at least the farthest a hull's hit shape reaches from its
+## centre (Unit.hit_reach()) plus a round's own radius, or a round that only
+## grazes the tip of that shape is not found. The longest reach is the
+## Battlecruiser's capsule: its spine's far end is 9 + 259 = 268 from the centre
+## and its radius is 170, 438 in all, and a round adds up to 30: 468.
+const BIG_PAD := 410.0
+## The farthest reach (world units) of the biggest unit the spatial hashes must
+## still find by its edge: HASH_PAD plus BIG_PAD. A search that adds a unit's
+## reach to its range (to see a unit whose edge is in range but whose centre is
+## not) uses this as the margin it leaves for it.
 const MAX_UNIT_RADIUS := HASH_PAD + BIG_PAD
+## The farthest (world units) a unit's body (its collision circle, or its hit circle
+## for a unit with no capsule) reaches from its centre: the old margin, before the
+## capsule hulls. A search that only needs bodies or circles (ships pushing each
+## other apart, a turret picking a target by hit_radius(), the pilot fan's look at
+## who stands in it) adds this, not MAX_UNIT_RADIUS, so it covers far fewer cells.
+## A hit test, which a capsule's tip reaches, keeps MAX_UNIT_RADIUS.
+const BODY_UNIT_RADIUS := 260.0
 
 ## The world this belongs to (set by setup()).
 var world: World
@@ -108,6 +120,20 @@ var homing := PackedFloat32Array()
 ## is carried along with the round and applied by CombatScaling only while the
 ## damage modifiers are kept.
 var small_bonus := PackedFloat32Array()
+## Per slot: the share (0..1) of a hit that skips the target's shields (0 =
+## none, 1 = all of it): the weapon's "pierce" percent divided by 100.
+## ProjectilesImpact copies it into the hit.
+var pierce := PackedFloat32Array()
+## Per slot: the round's strength against armour, in damage points (the weapon's "strength");
+## 0 = none of its own, and the hit's own damage counts. ProjectilesImpact copies it into the hit.
+var strength := PackedFloat32Array()
+## Per slot: the weapon's blast size (world units); 0 for every weapon that is
+## not a torpedo or a flak weapon. ProjectilesImpact copies it into the hit.
+var blast_size := PackedInt32Array()
+## Per slot: the weapon's blast speed (world units per second).
+var blast_speed := PackedInt32Array()
+## Per slot: which lookup table of BlastScale the weapon uses.
+var blast_curve := PackedInt32Array()
 ## Per slot: 1 if the round chips destructible asteroids (capital guns),
 ## else 0.
 var cuts := PackedByteArray()
@@ -116,6 +142,15 @@ var live := PackedByteArray()
 ## Per slot: 1 if the round can never hit an asteroid, so _step() skips its
 ## rock check (a speed-up; see spawn(), Step 4).
 var rock_free := PackedByteArray()
+## Per slot: which lane of a Bomber's torpedo run the round flew in (0 = the
+## left edge of the fan, 1 = the centre, 2 = the right edge), or -1 for every
+## other round. RunFan.launch() sets it; the hit counters read it.
+var lane := PackedInt32Array()
+## Per slot: world units the round still has to fly before it is armed (0 = it
+## is armed, or it is a round that is never unarmed). A Bomber's torpedo starts
+## with the weapon's "arm" distance. Until it has flown that far, what it touches
+## (an enemy, a structure, a rock) makes it a dud: it does nothing. See armed().
+var arm_left := PackedFloat32Array()
 ## Per slot: the shooter's uid (its id number), or -1 for none.
 var src_uid := PackedInt32Array()
 ## Per slot: the shooter's size class (Rules.SIZE_*).
@@ -146,6 +181,14 @@ var torps := PackedInt32Array()
 var beams: Array = []
 ## The beam lines of the last tick, kept for drawing.
 var beams_draw: Array = []
+## How long (seconds) a Lance bolt stays on screen, fading out. Drawing only.
+const BOLT_SHOW := 0.15
+## The Lance bolts still on screen, each [a, b, team, width, kind, left, total]
+## (`left` seconds of `total` to go). add_beam() puts a Lance line here instead
+## of in `beams`; tick() counts `left` down and drops the spent ones;
+## ProjectilesDraw draws them fading. Nothing in the match reads this list, and
+## count() ignores it.
+var beam_fades: Array = []
 ## The team whose fog the screen shows (-1 = see everything). Enemy rounds
 ## in fog are not drawn. WorldSetup sets it.
 var viewer_team := -1
@@ -193,9 +236,16 @@ func _grow() -> int:
 	hp.append(0.0)
 	homing.append(0.0)
 	small_bonus.append(1.0)
+	pierce.append(0.0)
+	strength.append(0.0)
+	blast_size.append(0)
+	blast_speed.append(0)
+	blast_curve.append(0)
 	cuts.append(0)
 	live.append(0)
 	rock_free.append(0)
+	lane.append(-1)
+	arm_left.append(0.0)
 	# Who fired it: nobody yet.
 	src_uid.append(-1)
 	src_size.append(0)
@@ -211,8 +261,9 @@ func _grow() -> int:
 ## `velocity` its direction and speed (world units per second), `life_s`
 ## how many seconds it may fly, `damage` its raw damage and `kind_id` its
 ## weapon kind (Rules.W_*). `def` is the weapon's data entry: radius,
-## burst, torp_hp, homing, cuts and small_bonus are read from it (with
-## defaults when missing). `src` is the shooter and `target` the unit a
+## burst, torp_hp, homing, cuts, small_bonus, pierce, strength and the blast numbers
+## (blast_size, blast_speed, blast_curve) are read from it
+## (with defaults when missing). `src` is the shooter and `target` the unit a
 ## homing torpedo chases; both may be null.
 func spawn(at: Vector2, velocity: Vector2, life_s: float, damage: float, kind_id: int, def: Dictionary, src: Unit, target: Unit) -> int:
 	# Step 1: reuse the last free slot, or make a new one.
@@ -237,7 +288,14 @@ func spawn(at: Vector2, velocity: Vector2, life_s: float, damage: float, kind_id
 	hp[i] = float(def.get("torp_hp", 0.0))
 	homing[i] = float(def.get("homing", 0.0))
 	small_bonus[i] = float(def.get("small_bonus", 1.0))
+	pierce[i] = float(int(def.get("pierce", 0))) / 100.0
+	strength[i] = float(def.get("strength", 0.0))
+	blast_size[i] = int(def.get("blast_size", 0))
+	blast_speed[i] = int(def.get("blast_speed", 0))
+	blast_curve[i] = int(def.get("blast_curve", 0))
 	cuts[i] = 1 if def.get("cuts", false) else 0
+	lane[i] = -1
+	arm_left[i] = float(def.get("arm", 0.0))
 	# Step 4 (a speed-up that changes nothing): can this round ever hit a
 	# rock? Rocks only ever disappear, never appear, and a round that doesn't
 	# home flies in a straight line. So if its whole flight (its life plus a
@@ -273,8 +331,9 @@ func is_live_torp(i: int, not_team: int = -1) -> bool:
 
 ## The nearest live enemy torpedo within `r` world units of point `p` (for
 ## point defense), as a slot number, or -1 if there is none. "Enemy" means
-## not on team `my_team`.
-func nearest_enemy_torp(p: Vector2, r: float, my_team: int) -> int:
+## not on team `my_team`. With `gun` (a mount that cannot turn all the way
+## round, standing at `p`), torpedoes outside its swing are not counted.
+func nearest_enemy_torp(p: Vector2, r: float, my_team: int, gun: WeaponMount = null) -> int:
 	var best := -1
 	var bd := r * r
 	# Compare squared distances (quicker than real distances, same order).
@@ -282,7 +341,7 @@ func nearest_enemy_torp(p: Vector2, r: float, my_team: int) -> int:
 		if live[i] == 0 or team[i] == my_team or kind[i] != Rules.W_TORP:
 			continue
 		var d := p.distance_squared_to(pos[i])
-		if d < bd:
+		if d < bd and (gun == null or gun.in_swing(Util.ang_diff(gun.owner.rotation, (pos[i] - p).angle()), WeaponMount.SWING_SLACK)):
 			bd = d
 			best = i
 	return best
@@ -295,7 +354,18 @@ func add_beam(a: Vector2, b: Vector2, t: int, width: float, k: int) -> void:
 	# --sim-only: the lines are only ever drawn, so keep none.
 	if Game.sim_only:
 		return
+	# A Lance bolt is one heavy shot: it stays on screen BOLT_SHOW seconds and fades (beam_fades), not one tick.
+	if k == Rules.W_LANCE:
+		beam_fades.append([a, b, t, width, k, BOLT_SHOW, BOLT_SHOW])
+		return
 	beams.append([a, b, t, width, k])
+
+
+## True when round `i` is armed: it has flown its arming distance, or it never
+## had one. An unarmed torpedo that touches an enemy, a structure or a rock is a
+## dud. ProjectilesDraw draws an unarmed torpedo dimmer.
+func armed(i: int) -> bool:
+	return arm_left[i] <= 0.0
 
 
 ## Remove round `i`: mark it dead, forget the units it pointed at, and put
@@ -315,6 +385,14 @@ func tick(dt: float) -> void:
 	# start an empty list for the next tick.
 	beams_draw = beams
 	beams = []
+	# The Lance bolts on screen age by one tick; the spent ones are dropped.
+	if not beam_fades.is_empty():
+		var kept: Array = []
+		for f: Array in beam_fades:
+			f[5] = float(f[5]) - dt
+			if float(f[5]) > 0.0:
+				kept.append(f)
+		beam_fades = kept
 	# Step 2: list the live torpedoes.
 	torps.clear()
 	for i in active:
@@ -380,6 +458,11 @@ func _step(i: int, dt: float) -> void:
 	var a := prev[i]
 	var b := pos[i]
 	var my_team := team[i]
+	# Arming: this step's length comes off the distance the round still has to
+	# fly (the value before the step is kept, for the dud test in f).
+	var arm_before := arm_left[i]
+	if arm_before > 0.0:
+		arm_left[i] = maxf(0.0, arm_before - a.distance_to(b))
 
 	# c. Asteroids stop rounds. best_t says how far along the line the first
 	#    hit is (0 = at a, 1 = at b); 2.0 means "nothing hit yet". A round
@@ -405,6 +488,10 @@ func _step(i: int, dt: float) -> void:
 				hp[j] -= dmg[i] * Rules.damage_mult(k, Rules.SIZE_TORPEDO)
 			if hp[j] <= 0.0:
 				world.effects.puff(pos[j], Palette.ICE, 6)
+				# A torpedo of a Bomber's run that was shot down counts, and by what.
+				if lane[j] >= 0:
+					Game.count_usage("torpedo_shot_down")
+					Game.count_usage("torpedo_shot_down_by_" + ("bolt" if k == Rules.W_BOLT else ("pd" if k == Rules.W_PD else "flak")))
 				_kill(j)
 			_kill(i)
 			return
@@ -419,7 +506,12 @@ func _step(i: int, dt: float) -> void:
 	if best_t <= 1.0:
 		var at := a.lerp(b, best_t)
 		pos[i] = at
-		ProjectilesImpact.hit(self, i, at, hit_unit, rock, k, my_team)
+		# A torpedo that touches anything before it has flown its arming distance
+		# is a dud: no damage, no blast, only a small puff (ProjectilesImpact.dud).
+		if arm_before > 0.0 and arm_before - a.distance_to(b) * best_t > 0.0:
+			ProjectilesImpact.dud(self, i, at, hit_unit)
+		else:
+			ProjectilesImpact.hit(self, i, at, hit_unit, rock, k, my_team)
 		_kill(i)
 		return
 

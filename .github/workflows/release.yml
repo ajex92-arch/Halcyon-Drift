@@ -372,7 +372,7 @@ jobs:
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           repo="${GITHUB_REPOSITORY#*/}"
           cat > "$RUNNER_TEMP/notes.md" <<'EOF'
-          **Halcyon Drift** is a top-down space MOBA: two motherships, three lanes, minion waves and an asteroid jungle. It is 13 vs 13 (12 pilots and an Admiral per side) and AI fills every seat you do not take.
+          **Halcyon Drift** is a top-down space MOBA: two motherships, three lanes, minion waves and an asteroid jungle. It is 6 vs 6 (5 pilots and an Admiral per side) and AI fills every seat you do not take.
 
           ### Play it
 

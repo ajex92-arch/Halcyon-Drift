@@ -9,8 +9,12 @@ extends Node2D
 ## and `dt` is its length in seconds. Every tick runs the systems in the
 ## same fixed order (DESIGN.md B4). The order matters: changing it would
 ## change how a match plays out.
+##   0. A replay's recorded hangar commands (OrderQueue.run_commands), between
+##      two ticks; without a replay nothing happens.
 ##   1. The match clock, the directors (minion waves, jungle respawns) and
 ##      each team's own timers.
+##   1a. Orders due this tick are carried out (OrderQueue.run_due), then the
+##       stream of happenings (RtsEvents) reads the new tick.
 ##   2. Rebuild the spatial hashes (WorldRegistry.rebuild_hashes).
 ##   3. Vision: one team's fog of war every 0.1 s, so each team is updated
 ##      5 times a second (WorldVisibility), then support corvette auras
@@ -23,6 +27,12 @@ extends Node2D
 ##   7. Ore nodes, respawns (MatchRules), the money trickle (Economy),
 ##      docked AI pilots, and the AI admirals.
 ##   8. Feature tick hooks (tick_hooks), if a feature module added any.
+## The test option "slow motion" (WorldSpeed, World.speed) does not shorten a
+## tick: it makes the World take a tick on some physics frames only, so every
+## tick that runs is the full length and the match plays out as at normal speed.
+## A faster speed (2x) is made the other way round: Godot is asked for twice as many
+## physics frames a second, each handing over the same 1/60 s step, and every frame
+## takes a tick. The match is again the same, only quicker to watch.
 ##
 ## Feature modules (scripts/features/, see FeatureRegistry) are optional
 ## mechanics switched on by rule variants. The World keeps the ones that
@@ -40,7 +50,7 @@ extends Node2D
 ##   world_setup.gd      (WorldSetup)      builds the match at the start
 ##   world_registry.gd   (WorldRegistry)   unit ids, unit lists, spatial hashes
 ##   world_spawner.gd    (WorldSpawner)    makes new units
-##   world_hangar.gd     (WorldHangar)     launch, dock, hyperspace, module swaps
+##   world_hangar.gd     (WorldHangar)     launch, dock, hyperspace
 ##   world_queries.gd    (WorldQueries)    questions such as "nearest enemy?"
 ##   world_mining.gd     (WorldMining)     where mining drones work and unload
 ##   world_research.gd   (WorldResearch)   upgrades units already in space
@@ -64,6 +74,11 @@ const HYPERSPACE_SPOOL := 6.0
 
 ## The match clock: seconds of game time since the match started.
 var time := 0.0
+## The match clock in whole ticks: how many ticks the World has taken (60 a
+## second). Rules that count a window of time (the clear window of a turret
+## site, the rebuild timer of a defense post) count in this, so a window is
+## exactly as long in every match.
+var tick_count := 0
 ## "play" while the match runs, "end" once a mothership is destroyed (the
 ## tick then stops moving anything).
 var phase := "play"
@@ -71,6 +86,11 @@ var phase := "play"
 var winner := -1
 ## What the human at the keyboard plays: "pilot" | "admiral" | "spectator".
 var human_role := "pilot"
+## True for the whole of a practice match (the start screen's Practice range
+## button). WorldSetup sets it once, when the match is built, from the start choice
+## (Game.practice_start), and nothing writes it again. Every part of the range asks
+## only this flag; with it false (every normal match) none of the range's code runs.
+var practice := false
 ## Team whose fog the screen shows (-1 = see everything).
 var viewer_team := 0
 ## The team the human plays for: Rules.HALCYON (Aurelian) or Rules.CINDER (Vhorr), from
@@ -82,6 +102,34 @@ var human_team := Rules.HALCYON
 ## The human's pilot profile (their slot, money and ship), or null for a
 ## spectator.
 var human: PilotProfile = null
+## True while the human Admiral's board is showing. The HUD keeps it up to
+## date (HudPanels.toggle_board()). It means the board only; "mode 3" (the command view open while
+## flying) is mode3().
+var board_open := false
+## True while the flying Admiral has the command view open (Tab while flying; Tab or Esc close it). A
+## screen flag: the HUD sets it, and it is cleared when the Admiral docks or loses the ship. With
+## board_open it makes "mode 3" (mode3()).
+var view_open := false
+## True while the pilot's order wheel is open (WingWheel sets it). The human's aim and face
+## points then keep the values they had when the wheel opened (PlayerController), so a click on
+## the wheel never moves the ship.
+var wheel_hold := false
+## True while the pointer is on a HUD control that takes clicks (the ship readout, the button block, a kit gear slot, the
+## wing strip) and the player is not firing. The human's aim and face points then keep the direction and distance
+## from the ship that they had (PlayerController: an offset, not a world point, so a ship that flies on is not pulled
+## round toward a spot left behind), so a click on a button never turns the ship toward the HUD; the hull turns back
+## toward the pointer when it leaves. The HUD sets it every frame (Hud._process), so it cannot stay on. A fire started in the
+## world (mouse_fire) keeps the aim following the pointer across a control.
+var ui_hold := false
+## How fast the world runs (normal, slowed, or faster) and which physics frames
+## get a tick. A new match starts at normal speed, or at the launch option --slow
+## or --fast (WorldSetup).
+var speed := WorldSpeed.new()
+## True if the World took its tick on the latest physics frame. Everything else
+## that counts the match's ticks (main.gd's report, the stats recorder) counts
+## only when this is true, so it follows the World's ticks and not the frames. It
+## is always true at normal speed.
+var ticked := true
 
 # --- game systems ---------------------------------------------------------------------
 
@@ -101,17 +149,56 @@ var effects: Effects
 var unit_hash: SpatialHash
 ## Match flow: respawns, hyperspace spool countdowns and the win condition.
 var rules: MatchRules
-## Sends the minion waves (and runs Fleet Command minion buying).
+## Sends the minion waves.
 var minion_director: MinionDirector
+## Keeps the six lane defense posts: their records, rebuild timers and
+## rebuilds. The waves launch from them.
+var defense_posts: DefensePosts
 ## Spawns and respawns the jungle monster camps.
 var jungle_director: JungleDirector
 ## The admiral's order desk (a human admiral and the AI admirals both use it).
 var command: AdmiralCommand
+## The order queue: every order a human gives goes through it and is carried out at
+## the start of the next tick (OrderQueue). Not the same as `command.orders`, the
+## feature modules' list of extra orders.
+var orders: OrderQueue
+## The squadrons of the match, squadron id -> record. Empty until the squad code fills
+## it (the order checks use it to tell whether a squadron still exists).
+var squads := {}
+## The squadron ids of each team, rising, and when the lists were made (the tick, the count of records and
+## squad_changes): filled and read by SquadronThink.team_ids(), which makes them again when one of the three differs.
+var squad_ids: Array = [[], []]
+## The tick the lists above were made on.
+var squad_ids_tick := -1
+## The count of records then.
+var squad_ids_size := -1
+## squad_changes then.
+var squad_ids_changes := -1
+## Raised by every maker and eraser of a squadron record (Production._make_squad and cancel, Squads.make_wing), so that
+## one record swapped for another within a tick is seen.
+var squad_changes := 0
+## The match's list of happenings (built, lost, under attack, refused ...), one
+## ring of records per team. Data only: nothing in the simulation reads it back.
+var events_rts: RtsEvents
+## Each team's ranked alert list, index = team (AlertList), fed from events_rts.
+## Data only: no screen draws it yet.
+var alerts: Array = [null, null]
+## Each team's list of live pings and orders to a named pilot, index = team (PingBook), made by
+## PingOrders.install(). Only the PING and ANSWER handlers and the computer pilots' hook change it.
+var pings: Array = [null, null]
 ## The computer admiral of each team, [Aurelian, Vhorr]. null where a human
 ## is admiral (or with the "no-admiral-ai" test switch).
 var admiral_ai: Array = [null, null]
-## The AI pilot brains: PilotProfile -> PilotAI (no entry for the human).
+## The AI pilot brains: PilotProfile -> PilotAI (no entry for the human). The
+## computer admiral's seat has one too (its ship flies when AdmiralField
+## launches it).
 var pilot_ai := {}
+## Each team's admiral seat, index = team: the profile the admiral launches a
+## ship with (Rules.ADMIRAL_SEAT, role "admiral"). A human admiral's is made
+## by WorldSetup for the human; a computer admiral's for each team that has
+## one. null where there is none (the human flies as a pilot or watches on
+## that side and no AI admiral was made, or the "no-admiral-ai" switch is on).
+var admiral_profile: Array = [null, null]
 ## Each team's shared state (treasury, research, facilities); index = team.
 var teams: Array[TeamState] = []
 ## Every pilot in the match, AI and human, both teams.
@@ -125,11 +212,22 @@ var nodes: Array[ResourceNode] = []
 
 ## Every unit in the match, all kinds. A unit leaves it when it dies.
 var units: Array[Unit] = []
+## Unit id -> Unit, for looking a unit up by its id (orders name units by id). Kept by
+## WorldRegistry: a unit is in it from index() to remove(). Never loop over it (a
+## Dictionary's order is not part of the match): walk `units` instead.
+var by_uid := {}
 ## A second spatial hash with only the big units: wider than
 ## Projectiles.HASH_PAD (60 world units), such as frigates, capital ships,
 ## turrets and big derelicts. Rebuilt each tick; Projectiles uses it for
 ## hit tests.
 var big_hash: SpatialHash
+## A third spatial hash with only the pilot ships (World.ships: human, AI and
+## the bought fleets' crews), filed in the same order as in unit_hash, so a
+## search here gives exactly the ships a unit_hash search would, in the same
+## order, without stepping over every minion and drone in those cells.
+## Rebuilt each tick; WorldSeparation and PilotSenses use it (F311: with
+## 63-ship fleets a crowded rally put a hundred units in every search).
+var ship_hash: SpatialHash
 ## How many units went into big_hash this tick.
 var big_count := 0
 ## Pilot ships (human and AI).
@@ -138,6 +236,10 @@ var ships: Array[Ship] = []
 var minions: Array[Minion] = []
 ## Turrets built on ore nodes.
 var turrets: Array[Turret] = []
+## Defense posts (the unarmed stations from which the lanes' minion waves
+## launch): the posts that are standing or being rebuilt, up to 6. A destroyed
+## post is not in the list (see defense_posts).
+var posts: Array[DefensePost] = []
 ## Repair bays.
 var bays: Array[RepairBay] = []
 ## Wards (small stealthy watch drones that light up the fog).
@@ -148,6 +250,14 @@ var mining_drones: Array[MiningDrone] = []
 var repair_drones: Array[RepairDrone] = []
 ## Jungle monsters: derelicts and their snub fighters.
 var monsters: Array[Unit] = []
+## A practice range's target drones (empty in every normal match).
+var practice_drones: Array[PracticeDrone] = []
+## The practice range's own rules and state (default drones, replacements, trials), or
+## null in every normal match. WorldSetup makes it for a practice match only.
+var practice_range: PracticeRange = null
+## Abandon ship (ShipWreck): the uids of the ships counting down, and the wrecks lying, both in the order made.
+var leaving := PackedInt32Array()
+var wrecks: Array[Ship] = []
 
 # --- scene and input --------------------------------------------------------------------
 
@@ -159,6 +269,11 @@ var camera: CameraRig
 var mouse_fire := false
 ## True while the right mouse button is held down over the game (special).
 var mouse_special := false
+## True after the left button was let go, until the seat's controller reads it: a release between two ticks still counts.
+var fire_let_go := false
+## Test hook: when it holds a Vector2, mouse_world() answers that point instead of the real mouse
+## (tests/record_drive.gd plays a scripted human with it). Null (always, in play) = the real mouse.
+var test_mouse: Variant = null
 
 # --- profiling ----------------------------------------------------------------------------
 
@@ -170,6 +285,8 @@ var tick_usec := 0
 ## "u_<kind>" entry per unit kind. Only filled while `profiling` is on;
 ## Ship and Minion code add a few entries of their own.
 var prof := {}
+## The profile keys of the two computer Admirals' time marks (one per team).
+const AI_MARKS := ["ai0", "ai1"]
 ## Turn on to measure the tick sections into `prof` (main.gd and the
 ## performance test set it).
 var profiling := false
@@ -226,7 +343,7 @@ var vision_mods: Array[Callable] = []
 var registry: WorldRegistry
 ## Makes new units.
 var spawner: WorldSpawner
-## Launching, docking, hyperspace launches and module swaps.
+## Launching, docking and hyperspace launches.
 var hangar: WorldHangar
 ## Questions about the match (nearest enemy, best bay, place names, ...).
 var queries: WorldQueries
@@ -236,6 +353,21 @@ var visibility: WorldVisibility
 var support: WorldSupport
 ## Pushing overlapping ships and minions apart.
 var separation: WorldSeparation
+
+
+## The world leaves the tree (a new match, or the game closing): hand Godot's
+## physics server back switched on (a slowed world switches it off on the frames
+## without a tick, see WorldSpeed). The match log's waiting lines are written (the
+## nodes are leaving the tree, so no fingerprint is taken here). Last, the sight and the
+## damage parts let go of each other, so that a match's memory is freed with its world.
+func _exit_tree() -> void:
+	speed.restore_physics()
+	if orders != null:
+		orders.flush()
+	if vision != null:
+		vision.release()
+	if combat != null:
+		combat.release()
 
 
 ## Make the parts once, when the world node is created (before setup()).
@@ -267,6 +399,7 @@ func next_uid() -> int:
 ## frame. Combat calls it once a unit is dead. The real code is
 ## WorldRegistry.remove().
 func remove_unit(u: Unit) -> void:
+	TeamView.note_removed(self, u)
 	registry.remove(u)
 
 
@@ -284,16 +417,22 @@ func hyperspace_launch(p: PilotProfile, bay: Unit) -> String:
 	return hangar.hyperspace_launch(p, bay)
 
 
-## Buy or sell ship module `id` while flying inside a friendly repair bay.
-## Returns "" or the reason it can't.
-func swap_module_in_bay(p: PilotProfile, id: String) -> String:
-	return hangar.swap_module_in_bay(p, id)
-
-
 ## Dock ship `s` at its mothership if it is close enough (or from anywhere,
 ## with `from_anywhere`: only the Recall feature). True if it docked.
 func try_dock(s: Ship, from_anywhere: bool = false) -> bool:
 	return hangar.try_dock(s, from_anywhere)
+
+
+## The match (or a test run) is ending: close the field trip of each
+## computer admiral whose ship is still out, with `result` ("match_end"), so
+## that every trip gets its FIELD_TRIP line. MatchRules calls it when a
+## mothership is destroyed; main.gd on the --max-minutes limit; the long
+## probes (fun_probe, pilot_audit, admiral_audit) when their time is up.
+## Closing twice does nothing.
+func end_field_trips(result: String) -> void:
+	for ai in admiral_ai:
+		if ai != null:
+			(ai as AdmiralAI).field.close_open(result)
 
 
 # --- spawning (real code: WorldSpawner) ------------------------------------------------------
@@ -321,6 +460,12 @@ func spawn_turret(team: int, n: ResourceNode, slot: int, ttype: String, instant:
 	return spawner.spawn_turret(team, n, slot, ttype, instant)
 
 
+## Make the defense post of place `ps` (a PostSite): finished at once when
+## `instant`, else building up. The real code is WorldSpawner.spawn_post().
+func spawn_post(ps: PostSite, instant: bool = false) -> DefensePost:
+	return spawner.spawn_post(ps, instant)
+
+
 ## Launch a repair bay that flies from the mothership to `target`.
 func spawn_bay(team: int, target: Vector2) -> RepairBay:
 	return spawner.spawn_bay(team, target)
@@ -329,6 +474,12 @@ func spawn_bay(team: int, target: Vector2) -> RepairBay:
 ## Launch a ward that flies from the mothership to `target`.
 func spawn_ward(team: int, target: Vector2) -> Ward:
 	return spawner.spawn_ward(team, target)
+
+
+## Make a practice range's target drone of kind `kind_id` (a key of
+## PracticeDrones.ROWS) at `at`. The real code is WorldSpawner.spawn_practice_drone().
+func spawn_practice_drone(kind_id: String, at: Vector2) -> PracticeDrone:
+	return spawner.spawn_practice_drone(kind_id, at)
 
 
 ## Make the derelict (jungle monster) of camp `camp_id` at `at`.
@@ -365,6 +516,13 @@ func mining_drone_count(team: int) -> int:
 ## of point `p`.
 func any_enemy_ship_near(p: Vector2, r: float, team: int) -> bool:
 	return queries.any_enemy_ship_near(p, r, team)
+
+
+## The enemy pilot ships and minions of `team` within `r` of `p`: how many of
+## each and how far the nearest is. The real code is
+## WorldQueries.enemy_ships_summary(), which says what `seen_only` does.
+func enemy_ships_summary(p: Vector2, r: float, team: int, seen_only: bool = false) -> Dictionary:
+	return queries.enemy_ships_summary(p, r, team, seen_only)
 
 
 ## The nearest live enemy of `team` (any kind, not neutral)
@@ -408,7 +566,7 @@ func bay_at(team: int, p: Vector2) -> RepairBay:
 	return queries.bay_at(team, p)
 
 
-## A readable place name for news lines ("Top lane", "The Crossing", ...).
+## A readable place name for news lines ("Top lane", "Top Jungle North", ...).
 func place_name(p: Vector2) -> String:
 	return queries.place_name(p)
 
@@ -420,8 +578,11 @@ func on_research_done(team: int, id: String) -> void:
 	WorldResearch.on_research_done(self, team, id)
 
 
-## Where the mouse pointer is, in world units (for aiming and the camera).
+## Where the mouse pointer is, in world units (for aiming and the camera). A test that plays the
+## human sets `test_mouse` to put the pointer where it wants.
 func mouse_world() -> Vector2:
+	if test_mouse != null:
+		return test_mouse as Vector2
 	return get_global_mouse_position()
 
 
@@ -439,9 +600,34 @@ func _physics_process(dt: float) -> void:
 	# Nothing moves once the match is over.
 	if phase != "play":
 		return
+	# World speed: a slowed world takes its tick on some frames only. The tick
+	# itself is never shortened (WorldSpeed says why).
+	ticked = speed.step()
+	if not ticked:
+		return
+	# For the pictures only: every unit remembers where it stands before this tick moves it, and the tick is stamped (CameraRig's render
+	# pose layer). Nothing in the simulation reads either.
+	for u: Unit in units:
+		u.prev_pos = u.global_position
+		u.prev_rot = u.rotation
+	CameraRig.mark_tick(1000000.0 / 60.0 / Engine.time_scale / minf(speed.factor, 1.0), speed.factor)
+	# A replay runs the human's recorded hangar commands now, between two ticks, where the human
+	# gave them (the clock has not moved yet). Without a replay this does nothing.
+	orders.run_commands()
+	# A replay that has played the whole recording (or reached --replay-until) stops here, on the
+	# recorded state: no further tick is taken on this frame.
+	if orders.stop_replay_if_due():
+		ticked = false
+		return
 	var t0 := Time.get_ticks_usec()
 	# Step 1: the clock, the directors and each team's timers.
 	time += dt
+	tick_count += 1
+	# Step 1a: the orders due this tick are carried out, then the stream of
+	# happenings reads the new tick.
+	orders.run_due()
+	events_rts.tick()
+	defense_posts.tick()
 	minion_director.tick(dt)
 	jungle_director.tick(dt)
 	for t in teams:
@@ -477,7 +663,12 @@ func _physics_process(dt: float) -> void:
 
 	# Steps 5 and 6: push overlapping ships apart, then move the projectiles.
 	separation.separate(dt)
+	# ("sep" is the shove alone; it is also inside "projectiles".)
+	_prof_mark("sep", tp)
 	projectiles.tick(dt)
+	# Abandon ship, after the shots and never inside the units' loop (ShipWreck).
+	if not leaving.is_empty() or not wrecks.is_empty():
+		ShipWreck.tick(self)
 	tp = _prof_mark("projectiles", tp)
 
 	# Step 7: ore nodes, match rules (respawns), the money trickle...
@@ -491,7 +682,18 @@ func _physics_process(dt: float) -> void:
 			(pilot_ai[p] as PilotAI).update_docked(dt)
 	for t in 2:
 		if admiral_ai[t] != null:
-			(admiral_ai[t] as AdmiralAI).tick(dt)
+			if orders.replaying_ai:
+				# A replay of the computer's orders plays the logged orders of both
+				# teams, once, in place of their thinking.
+				if t == 0:
+					orders.replay_ai(t)
+			else:
+				# The AI's own time mark, one per team (--profile shows it as ai0 and ai1, in ms per game second):
+				# the cost of the Admiral's think, the team view's records included.
+				var ta := Time.get_ticks_usec() if profiling else 0
+				(admiral_ai[t] as AdmiralAI).tick(dt)
+				if profiling:
+					prof[AI_MARKS[t]] = int(prof.get(AI_MARKS[t], 0)) + (Time.get_ticks_usec() - ta)
 	# Step 8: the feature modules' tick hooks (none unless a feature is on).
 	for f: Callable in tick_hooks:
 		f.call(dt)
@@ -511,15 +713,24 @@ func _prof_mark(key: String, since: int) -> int:
 
 # --- mouse input that must respect the GUI ------------------------------------------------------
 
+## Mode 3: the human Admiral has the command view (view_open) or the Admiral board (board_open) open while
+## flying their own ship. The ship coasts (CoastController), the camera is free, and map clicks select
+## instead of firing. The one question every reader of "mode 3" asks; board_open alone means the board.
+func mode3() -> bool:
+	return board_open or view_open
+
+
 ## Mouse presses the GUI did not use (Godot only sends a click here when no
-## button or panel took it). Left button = fire, right button = special.
+## button or panel took it). Left button = fire, right button = special. In mode 3 a press fires nothing and
+## uses no special (G keeps the special); a release always counts, so a button held across Tab is let go.
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		var quiet := CoastController.holding(self)
 		if mb.button_index == MOUSE_BUTTON_LEFT:
-			mouse_fire = mb.pressed
+			mouse_fire = mb.pressed and not quiet
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
-			mouse_special = mb.pressed
+			mouse_special = mb.pressed and not quiet
 
 
 ## Every mouse event, even over the GUI. Releases are always honoured here,
@@ -529,6 +740,7 @@ func _input(event: InputEvent) -> void:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			mouse_fire = false
+			fire_let_go = true
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			mouse_special = false
 
@@ -540,4 +752,5 @@ func _input(event: InputEvent) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		mouse_fire = false
+		fire_let_go = true
 		mouse_special = false

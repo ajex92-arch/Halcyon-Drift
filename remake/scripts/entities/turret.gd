@@ -31,11 +31,8 @@ extends Unit
 ##     anger goes to whoever attacks our pilots (the same rule as in League
 ##     of Legends). The current target gets 300 off, so the turret doesn't
 ##     flip between two equally close targets. It never shoots through
-##     asteroids, and it only shoots a ward that our team can see.
-##   - Damage ramp: every shot it fires at the same ship adds 20%
-##     (TurretData.TURRET_RAMP) to the damage of the next ones, up to +100%
-##     (TURRET_RAMP_MAX). The count starts again when it switches to
-##     another ship or to a target that isn't a ship.
+##     asteroids, and it only shoots a unit that our team can see.
+##   - It does the same damage with every shot.
 ##   - Combat's special rules for turrets, while the damage modifiers are
 ##     kept: pilot damage is x0.3 unless a minion of the attacker's team is
 ##     within 1,800 ("backdoor protection": push a minion wave in to take a
@@ -76,17 +73,21 @@ var build_total := 1.0
 var target: Unit = null
 ## Seconds until its next target choice.
 var think_t := 0.0
-## The uid (id number) of the ship the damage ramp is counting for, or -1
-## for none.
-var ramp_target_uid := -1
-## How many shots it has fired at that ship so far (the damage ramp).
-var ramp := 0
 ## Its range in world units before research (1,500 for PD, 2,300 for
 ## torpedo). reach() adds the research bonus.
 var range_r := 1500.0
 ## A reusable list for searching the spatial hash (World.unit_hash, a grid
 ## that quickly finds the units near a point).
 var _scratch: Array = []
+
+
+## The full hull of a turret whose data row is `row` (TurretData.TURRETS)
+## when its team's turret armour research adds the share `armour`: the row's
+## "hull" x (1 + armour) x the tuned number "turret_hull" (Rules.tune; 1.0
+## unless --tune or a feature sets it). setup() reads it for a new turret and
+## WorldResearch for the ones already standing.
+static func full_hull(row: Dictionary, armour: float) -> float:
+	return float(row["hull"]) * (1.0 + armour) * float(Rules.tune("turret_hull", 1.0))
 
 
 ## Build a `type_id` turret for team `t` on slot `slot_index` of ore node
@@ -104,9 +105,9 @@ func setup(w: World, t: int, n: ResourceNode, slot_index: int, type_id: String, 
 	tdef = TurretData.TURRETS[type_id]
 	kind = Unit.K_TURRET
 	size_class = Rules.SIZE_STRUCTURE
-	radius = float(tdef["radius"])
+	radius = float(tdef["radius"]) * MapLayout.TURRET_SCALE
 	var ts: TeamState = w.teams[t]
-	hull_max = float(tdef["hull"]) * (1.0 + ts.turret_armor)
+	hull_max = full_hull(tdef, ts.turret_armor)
 	# No shield: both turret types have 0 (TurretData), so `shields` stays null
 	# and every hit goes straight to the hull. A type with a shield number would
 	# get one shared pool (no zones), refilling at 2% of its size per second
@@ -169,10 +170,9 @@ func sim_update(dt: float) -> void:
 	if think_t <= 0.0:
 		think_t = 0.2
 		_pick_target()
-	# Step 3: by default aim 100 straight ahead, hold fire, normal damage.
+	# Step 3: by default aim 100 straight ahead, hold fire.
 	var aim := global_position + Vector2.from_angle(rotation) * 100.0
 	var firing := false
-	var dmg := 1.0
 	if target != null and is_instance_valid(target) and target.alive:
 		# Step 4: aim where the target will be when our round gets there (a
 		# "lead" shot, using the first gun's round speed; the turret itself
@@ -180,28 +180,13 @@ func sim_update(dt: float) -> void:
 		var m := mounts[0]
 		aim = Util.lead_point(global_position, Vector2.ZERO, target.global_position, target.velocity, float(m.def.get("speed", 1000.0)))
 		firing = global_position.distance_to(target.global_position) < reach() + target.hit_radius()
-		# Step 5: the damage ramp. A new ship starts the count again; a
-		# target that isn't a ship gets no ramp.
-		if target.kind == Unit.K_SHIP:
-			if target.uid != ramp_target_uid:
-				ramp_target_uid = target.uid
-				ramp = 0
-			dmg = 1.0 + minf(TurretData.TURRET_RAMP_MAX, TurretData.TURRET_RAMP * float(ramp))
-		else:
-			ramp_target_uid = -1
-			ramp = 0
 	else:
 		target = null
-	# Step 6: every gun takes its turn: damage x the ramp, and range x
-	# (1 + the team's range research). Shots are free (no battery).
-	# A gun's cooldown (`cd`) jumping up means it just fired: count that
-	# shot for the ramp if we are shooting a ship.
+	# Step 5: every gun takes its turn: range x (1 + the team's range research). Shots are
+	# free (no battery).
 	var ts: TeamState = world.teams[team]
 	for m in mounts:
-		var before := m.cd
-		m.update(dt, aim, firing, 1.0, dmg, 1.0 + ts.team_range, null)
-		if firing and m.cd > before and target != null and target.kind == Unit.K_SHIP:
-			ramp += 1
+		m.update(dt, aim, firing, 1.0, 1.0, 1.0 + ts.team_range, null)
 
 
 ## The unit a torpedo fired by this turret should chase: our current
@@ -224,7 +209,7 @@ func _pick_target() -> void:
 	var best_score := INF
 	var r := reach()
 	# Step 1: look at every unit near us (a little past our reach).
-	for u: Unit in world.unit_hash.query(global_position, r + Projectiles.MAX_UNIT_RADIUS, _scratch):
+	for u: Unit in world.unit_hash.query(global_position, r + Projectiles.BODY_UNIT_RADIUS, _scratch):
 		# Skip the dead, the unshootable, friends and neutrals.
 		if not u.alive or u.team == team or u.team == Rules.NEUTRAL:
 			continue
@@ -232,8 +217,8 @@ func _pick_target() -> void:
 		var d := global_position.distance_to(u.global_position)
 		if d > r + u.hit_radius():
 			continue
-		# Wards are stealthy: only shoot one our team can see.
-		if u.kind == Unit.K_WARD and not u.visible_to(team):
+		# Only shoot what our team can see (a ward follows its own stealth rule inside visible_to).
+		if not u.visible_to(team):
 			continue
 		# No shooting through asteroids.
 		if world.asteroids.segment_blocked(global_position, u.global_position):

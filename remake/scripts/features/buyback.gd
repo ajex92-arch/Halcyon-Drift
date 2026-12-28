@@ -77,7 +77,7 @@ static func current() -> BuybackFeature:
 ## A unit died: if it was a pilot's ship, remember what it was worth.
 func _on_unit_killed(unit: Node, _info: RefCounted) -> void:
 	var s := unit as Ship
-	if s != null and s.profile != null:
+	if s != null and s.profile != null and s.wreck == null:
 		lost_value[s.profile] = s.bounty_value()
 
 
@@ -95,7 +95,7 @@ func blocker(p: PilotProfile) -> String:
 	var since := world.time - float(last_buy.get(p, -9999.0))
 	if since < COOLDOWN:
 		return "Buyback again in %ds" % int(ceil(COOLDOWN - since))
-	var price := cost(p)
+	var price := p.pay_price(cost(p))
 	if p.credits < price:
 		return "Not enough credits (%d short)" % int(ceil(price - p.credits))
 	var ms := world.mothership(p.team)
@@ -110,7 +110,7 @@ func buy(p: PilotProfile) -> String:
 	var b := blocker(p)
 	if b != "":
 		return b
-	var price := cost(p)
+	var price := p.pay_price(cost(p))
 	p.credits -= price
 	last_buy[p] = world.time
 	# The same steps as MatchRules when a respawn timer runs out, but

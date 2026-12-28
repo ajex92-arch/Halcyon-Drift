@@ -45,7 +45,7 @@ static func build(h: Hangar) -> void:
 static func refresh_card(h: Hangar, c: CardButton, id: String, shop: bool) -> void:
 	var d: Dictionary = Items.ITEMS[id]
 	var owned := h.profile.has_item(id)
-	var foot := "%d credits" % int(d["price"])
+	var foot := "%d credits" % int(h.profile.pay_price(float(d["price"])))
 	var blocked := not shop
 	# Step 1: owned, or the price plus the reason it can't be bought.
 	if owned:
@@ -56,7 +56,7 @@ static func refresh_card(h: Hangar, c: CardButton, id: String, shop: bool) -> vo
 			if (h.profile.inventory[slot] as Dictionary).has("mk"):
 				foot = "Owned  ·  Mk II"
 			else:
-				foot = "Upgrade to Mk II: %d credits" % int(GearMk2Feature.upgrade_price(id))
+				foot = "Upgrade to Mk II: %d credits" % int(h.profile.pay_price(GearMk2Feature.upgrade_price(id)))
 				var ub := GearMk2Feature.upgrade_blocker(h.profile, slot)
 				if ub != "":
 					foot += "  ·  " + ub
@@ -65,11 +65,98 @@ static func refresh_card(h: Hangar, c: CardButton, id: String, shop: bool) -> vo
 		if b != "":
 			foot += "  ·  " + b
 			blocked = true
-	# Step 2: show it: green when owned, grey when blocked, the highlight colour otherwise.
+	# Step 2: the card's words: what the item does for this ship, at the mark it is at.
+	var mk := 1
+	if owned and (h.profile.inventory[GearMk2Feature.slot_of(h.profile, id)] as Dictionary).has("mk"):
+		mk = 2
+	var said := effect_line(id, mk, h.profile.hull_id)
+	if c.sub.text != said:
+		c.sub.text = said
+	# Step 3: show it: green when owned, grey when blocked, the highlight colour otherwise.
 	c.foot.text = foot
 	c.foot.visible = true
 	c.foot.add_theme_color_override("font_color", Palette.REPAIR if owned else (Palette.MIST if blocked else UiKit.accent()))
 	c.set_state(blocked and not owned, owned, 0.55)
+
+
+## The words of gear item `id` at mark `mk` (1 or 2) for a pilot whose ship is `hull` ("" = none chosen). Armour that
+## rounds to no whole point on that hull is left out.
+static func effect_line(id: String, mk: int, hull: String) -> String:
+	var d: Dictionary = Items.ITEMS[id]
+	var stats: Dictionary = d["stats"]
+	var m := GearMk2Feature.STAT_MULT if mk == 2 else 1.0
+	var head := "Mk II: " if mk == 2 else ""
+	if stats.has("hull_resist"):
+		var first := "+%s%% hull" % _number(float(stats.get("hull_pct", 0.0)) * m * 100.0)
+		if id == "chair_command":
+			first = "+%s points of shield resistance" % _number(float(stats["shield_resist"]) * m * 100.0)
+		if hull == "":
+			return head + first + " · armour depends on your ship"
+		var points := ArmourSections.gear_a(int(Ships.HULLS[hull]["armour"]), float(stats["hull_resist"]) * m)
+		return head + first + (" · +%d armour" % points if points > 0 else "")
+	if mk == 1:
+		return String(d["blurb"])
+	var phrases := PackedStringArray()
+	for k: String in stats:
+		phrases.append(_stat_words(k, float(stats[k]) * m))
+	return head + " · ".join(phrases) + "."
+
+
+## `n` with at most two decimals and no trailing zeros.
+static func _number(n: float) -> String:
+	return ("%.2f" % n).rstrip("0").rstrip(".")
+
+
+## One phrase for gear stat `k` of amount `v` (a share such as 0.16 = 16%, or credits or seconds).
+static func _stat_words(k: String, v: float) -> String:
+	var p := _number(v * 100.0)
+	var less := _number(-v * 100.0)
+	match k:
+		"hull_pct":
+			return "+%s%% hull" % p
+		"shield_resist":
+			return "+%s points of shield resistance" % p
+		"shield_regen_pct":
+			return "+%s%% shield recharge" % p
+		"income":
+			return "+%s credits/s" % _number(v)
+		"speed_pct":
+			return "+%s%% top speed" % p
+		"vision_pct":
+			return "+%s%% sight range" % p
+		"fire_rate_pct":
+			return "+%s%% fire rate" % p
+		"damage_pct":
+			return "+%s%% damage" % p
+		"redirect_cd_pct":
+			return "%s%% less wait to switch power or focus shields" % less
+		"special_cd_pct":
+			return "%s%% shorter ability cooldown" % less
+		"bounty_pct":
+			return "+%s%% bounty pay" % p
+		"turn_pct":
+			return "+%s%% turn rate" % p
+		"strafe_pct":
+			return "+%s%% side thrust" % p
+		"boost_pct":
+			return "boost thrust +%s%% · boost uses %d%% less energy" % [_number(50.0 * v), roundi(100.0 * (1.0 - 1.0 / (1.0 + v)))]
+		"accel_pct":
+			return "+%s%% acceleration" % p
+		"energy_pct":
+			return "+%s%% energy capacity" % p
+		"energy_regen_pct":
+			return "+%s%% energy recharge" % p
+		"shield_pct":
+			return "+%s%% shields" % p
+		"respawn_pct":
+			return "%s%% shorter respawn wait" % less
+		"insurance":
+			return "%s%% of ship value back when destroyed" % p
+		"shield_delay":
+			return "shields recharge %ss sooner" % _number(-v)
+		"repair_recv_pct":
+			return "+%s%% repairs received" % p
+	return k
 
 
 ## A gear card was clicked: buy item `id` for hangar `h`'s pilot. Away
@@ -83,14 +170,14 @@ static func buy(h: Hangar, id: String) -> void:
 	if h.profile.has_item(id):
 		# With Mk II gear (GearMk2Feature), clicking an owned item upgrades it.
 		if GearMk2Feature.is_on():
-			var up := GearMk2Feature.upgrade(h.profile, GearMk2Feature.slot_of(h.profile, id))
+			var up := HumanCmd.run(h.world, "upgrade_gear", [GearMk2Feature.slot_of(h.profile, id)])
 			if up != "":
 				Events.toast.emit(up)
 			else:
 				Events.cue.emit("buy", Vector2.ZERO)
 			h._refresh()
 		return
-	var err := h.profile.buy_gear(id)
+	var err := HumanCmd.run(h.world, "buy_gear", [id])
 	if err != "":
 		Events.toast.emit(err)
 	else:
@@ -135,5 +222,5 @@ static func sell_slot(h: Hangar, i: int) -> void:
 	if not h.can_shop():
 		Events.toast.emit("Gear is sold at the mothership.")
 		return
-	h.profile.sell_slot(i)
+	HumanCmd.run(h.world, "sell_slot", [i])
 	h._refresh()

@@ -1,5 +1,5 @@
 extends Node
-## WHAT THIS IS: the exact check for assist money (T-25).
+## WHAT THIS IS: the exact check for assist money (T-25, the user test fork).
 ## It sets up kills one at a time in a small world, lets Economy pay them,
 ## and checks the payouts to the cent: what the last hitter gets, what the
 ## helpers get, and that the total paid is exactly the bounty (never more).
@@ -25,6 +25,7 @@ extends Node
 ##     and the total is exactly the bounty (also with a kill streak); a kill
 ##     finished by a turret or a minion gives the helpers the whole bounty.
 ##   - The counters: kills, assists, minion_kills, minion_assists.
+##   - The window: a helper's share is the damage of the last seconds only, so a late graze brings no old damage back.
 ##
 ## HOW TO RUN IT ("godot" is the Godot console program, started from the
 ## folder that holds remake/):
@@ -66,6 +67,9 @@ const HELM := "helm_salvager"
 ## waves and listen to the payments.
 func setup(w: World) -> void:
 	world = w
+	# This check is of the plain kill pay. The catch-up switch of the standard rules replaces the streak bonus: put it aside.
+	w.bounty_hooks.clear()
+	Game.tunables.erase("shutdown_per_streak")
 	world.minion_director.next_wave = INF
 	Events.credits_earned.connect(_on_paid)
 
@@ -88,6 +92,7 @@ func _physics_process(_dt: float) -> void:
 	_minion_cases()
 	_ship_cases()
 	_gear_cases()
+	_window_cases()
 	_end_to_end()
 	print("assist_check: %d failures (%d checks)" % [fails, checks])
 	get_tree().quit()
@@ -401,6 +406,10 @@ func _ship_cases() -> void:
 	b = _pilot("B", 0)
 	v.damage_log.clear()
 	v.profile.streak = 4
+	# The bounty counts a kill of the streak once it is old enough: four kills
+	# made long ago.
+	for i in 4:
+		v.profile.kill_times.append(world.time - 100.0)
 	_paid.clear()
 	_hit(v, a, 50.0)
 	_hit(v, b, 50.0)
@@ -410,6 +419,7 @@ func _ship_cases() -> void:
 	_check("pilot kill: the streak ended and the death counted", v.profile.streak == 0 and v.profile.deaths > 0, "streak %d deaths %d" % [v.profile.streak, v.profile.deaths])
 	_counts("pilot kill: counters, killer streak", a, 1, 0, 0, 0)
 	_check("pilot kill: killer's streak is 1", a.streak == 1, "streak %d" % a.streak)
+	v.profile.kill_times.clear()
 
 	# Finished by a turret: the helpers share the whole bounty, equally.
 	a = _pilot("A", 0)
@@ -480,6 +490,99 @@ func _gear_cases() -> void:
 	_compare("gear: pilot kill, only the helper has the helm", _bounty(), {a: {"kill": 2.0 / 3.0}, b: {"assist": 1.0 / 3.0 * 1.15}})
 
 
+# --- the assist window -------------------------------------------------------------
+
+## Only the damage of the last seconds makes a helper: a graze today does not bring back what an attacker did minutes ago. The hits go
+## through the game's own log_damage at clock times set here; the clock is put back at the end.
+func _window_cases() -> void:
+	var v := _victim_ship
+	var was := world.time
+	var now := 1000.5
+	var window := Rules.ASSIST_WINDOW
+	var a := _pilot("A", 0)
+	var b := _pilot("B", 0)
+	v.damage_log.clear()
+	_log_at(v, a, 70.0, now - 10.0)
+	_log_at(v, b, 30.0, now - 1.0)
+	_shares("window: all recent hits share by their damage", now, window, {a: 0.7, b: 0.3})
+	v.damage_log.clear()
+	_log_at(v, a, 100.0, now - 15.0)
+	_log_at(v, b, 100.0, now)
+	_shares("window: a hit exactly 15 s old counts", now, window, {a: 0.5, b: 0.5})
+	v.damage_log.clear()
+	_log_at(v, a, 100.0, now - 15.9)
+	_log_at(v, a, 100.0, now)
+	_log_at(v, b, 100.0, now)
+	_shares("window: damage of an older second is dropped", now, window, {a: 0.5, b: 0.5})
+	v.damage_log.clear()
+	_log_at(v, a, 10.0, 990.2)
+	_log_at(v, a, 20.0, 990.7)
+	var e: Array = v.damage_log[_uid(a)]
+	_check("window: the hits of one second are one pair", e.size() > 3 and (e[3] as Array).size() == 2 and is_equal_approx(float(e[3][1]), 30.0), "entry size %d" % e.size())
+	v.damage_log.clear()
+	for i in 200:
+		_log_at(v, a, 1.0, 800.0 + float(i))
+	e = v.damage_log[_uid(a)]
+	_check("window: the pairs stay few and the lifetime total stays", is_equal_approx(float(e[0]), 200.0) and e.size() > 3 and (e[3] as Array).size() <= 64, "entry size %d total %.1f" % [e.size(), float(e[0])])
+	v.damage_log.clear()
+	_log_at(v, a, 100.0, now - 25.0)
+	_log_at(v, b, 100.0, now - 35.0)
+	_log_at(v, b, 1.0, now)
+	_shares("window: a derelict's window is 30 s", now, 30.0, {a: 100.0 / 101.0, b: 1.0 / 101.0})
+	v.damage_log.clear()
+	_log_at(v, b, 900.0, now - 600.0)
+	_log_at(v, b, 1.0, now - 1.0)
+	world.time = now
+	_check("window: a late graze still makes a member (the turret bounty)", Economy.contributors(world, v, window, 0.0).has(b), "")
+	# The money: a kill pays exactly its bounty, and only recent damage makes a helper.
+	v.damage_log.clear()
+	_log_at(v, a, 70.0, now - 10.0)
+	_log_at(v, b, 30.0, now - 2.0)
+	_pay("window pay: all recent, exactly the bounty, 2/3 and 1/3", a, now, {a: {"kill": 2.0 / 3.0}, b: {"assist": 1.0 / 3.0}})
+	v.damage_log.clear()
+	_log_at(v, b, 900.0, now - 600.0)
+	_log_at(v, a, 100.0, now - 5.0)
+	_log_at(v, b, 1.0, now - 1.0)
+	_pay("window pay: a late graze brings no old damage back", a, now, {a: {"kill": 1.0}})
+	var c := _pilot("C", 0)
+	v.damage_log.clear()
+	_log_at(v, b, 100.0, now - 16.0)
+	_log_at(v, c, 100.0, now - 14.0)
+	_log_at(v, a, 100.0, now - 2.0)
+	_log_at(v, b, 1.0, now - 1.0)
+	_pay("window pay: two helpers with the window's edge between their hits", a, now, {a: {"kill": 2.0 / 3.0}, c: {"assist": 1.0 / 3.0}})
+	v.damage_log.clear()
+	world.time = was
+
+
+## Hit `victim` for pilot `p` through the game's own log_damage(), with the match clock at `at`.
+func _log_at(victim: Unit, p: PilotProfile, dmg: float, at: float) -> void:
+	world.time = at
+	victim.log_damage(_blow(p), dmg)
+
+
+## The shares contributors() gives for the victim ship at match time `now`: exactly the pilots of `want`, each at their share.
+func _shares(label: String, now: float, window: float, want: Dictionary) -> void:
+	world.time = now
+	var who := Economy.contributors(world, _victim_ship, window, 0.0)
+	var ok := who.size() == want.size()
+	for p: PilotProfile in want:
+		if absf(float(who.get(p, -1.0)) - float(want[p])) > EPS:
+			ok = false
+	_check(label, ok, str(who.values()))
+
+
+## Pilot `killer` kills the victim ship at match time `now`: compare what was paid with `want` (fractions of the bounty).
+func _pay(label: String, killer: PilotProfile, now: float, want: Dictionary) -> void:
+	world.time = now
+	_victim_ship.profile.streak = 0
+	_victim_ship.profile.kill_times.clear()
+	_paid.clear()
+	var bounty := _bounty()
+	Economy.on_unit_killed(world, _victim_ship, _blow(killer))
+	_compare(label, bounty, want)
+
+
 # --- end to end -------------------------------------------------------------------
 
 ## Real ships and real hits: the kill comes out of the normal damage code
@@ -509,6 +612,10 @@ func _end_to_end() -> void:
 	var victim := _spawn_ship("E-V", 1)
 	var bounty := Rules.KILL_BASE + victim.bounty_value() * Rules.KILL_VALUE_SHARE
 	at = victim.global_position + Vector2(200.0, 0.0)
+	# The shield gate swallows hits fired in one instant: break every zone first with the game's own function, as an ion
+	# hit does (it starts no gate), so the kill comes out of the normal damage code.
+	for z in 4:
+		victim.shields.absorb(z, victim.shields.max_total * 10.0, 0.0, false)
 	_paid.clear()
 	n = 0
 	while victim.alive and victim.hull_frac() > 0.5 and n < 4000:

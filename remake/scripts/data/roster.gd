@@ -5,20 +5,22 @@ extends RefCounted
 ## of the human's team is the human when flying (so "Lancer" for Aurelian, "Ash"
 ## for Vhorr).
 ##
-## HOW IT WORKS: each team has a list of 13 names. A pilot's "slot" is its
+## HOW IT WORKS: each team has a list of 6 names. A pilot's "slot" is its
 ## seat number on the team (0, 1, 2, ...), and callsign() gives the name at
 ## that place in the list (starting again from the top if the slot number
-## is past the end). Each team has 12 pilots (Rules.PILOTS_PER_TEAM), so
-## every pilot gets a different name and the last name in each list is not
-## used.
+## is past the end). Each team has 5 pilots (Rules.PILOTS_PER_TEAM) in slots
+## 0-4, and the admiral's seat (Rules.ADMIRAL_SEAT, slot 5) takes the last
+## name, which is the callsign of the computer admiral when it flies. (A
+## human admiral's own record is called "Admiral".) So every seat gets a
+## different name.
 ##
 ## WHO USES IT: WorldSetup, when it makes the pilots at the start of a
 ## match.
 
-## Aurelian's callsigns, by slot ("Lancer" is slot 0).
-const HALCYON := ["Lancer", "Wren", "Kestrel", "Marlin", "Sable", "Cobalt", "Juno", "Rook", "Vega", "Tamsin", "Orrin", "Pike", "Ardent"]
-## Cinder's callsigns, by slot.
-const CINDER := ["Ash", "Brand", "Coil", "Drake", "Ember", "Flint", "Grist", "Hex", "Ixen", "Jolt", "Kiln", "Lark", "Morrow"]
+## Aurelian's callsigns, by slot ("Lancer" is slot 0, "Ardent" the admiral's seat).
+const HALCYON := ["Lancer", "Wren", "Kestrel", "Marlin", "Sable", "Ardent"]
+## Cinder's callsigns, by slot ("Morrow" is the admiral's seat).
+const CINDER := ["Ash", "Brand", "Coil", "Drake", "Ember", "Morrow"]
 
 
 ## The callsign for the pilot in seat `slot` of team `team`. Any team other

@@ -172,7 +172,7 @@ func setup(w: World) -> void:
 		ms.hull = ms.hull_max
 		ms.shields.fill()
 	# The attackers: Cinder pilots "Attacker0", "Attacker1" ... (seats 30
-	# and up; the normal seats are 0-11), launched 4,200 units from the
+	# and up; the normal seats are 0-5), launched 4,200 units from the
 	# mothership's centre, spread from -0.5 to +0.5 radians (an arc of about
 	# 57 degrees), standing still, facing it, flown by a Siege brain.
 	var i := 0

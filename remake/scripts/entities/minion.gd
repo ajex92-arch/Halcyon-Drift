@@ -18,7 +18,9 @@ extends Unit
 ##     stretch goes to wherever the enemy mothership is now (it can move
 ##     from 20:00). A minion that starts outside its lane's corridor (its
 ##     mothership is parked up another lane) first follows the big-ship
-##     route graph to the lane (World.lane_path_from).
+##     route graph to the lane (World.lane_path_from). A minion that gets
+##     outside the corridor later (after a chase, or pushed by rocks) aims
+##     back at the lane line (MinionFlight.lane_move, `lane_line`).
 ##   - Picking a fight ("aggro", the gaming word for who a computer enemy
 ##     attacks): four times a second it looks around (MinionTargeting). It
 ##     likes, from most to least: an enemy ship that just hurt one of our
@@ -40,8 +42,8 @@ extends Unit
 ##     attack it. With the damage modifiers removed, a minion's hit does its
 ##     raw damage to every target, scaled only by its own strength
 ##     (Minion.stat_scale: match-time growth and Reinforced Waves research).
-##   - Fleet Command: with that module the admiral can give minions an
-##     `order` instead of the lane walk (see `order` below).
+##   - A minion may carry an `order` instead of the lane walk (see `order`
+##     below); nothing gives one now, so every minion walks its lane.
 ##   - Saving work: there are many minions, so the costly parts are spread
 ##     out. The game moves forward in small steps called ticks (60 per
 ##     second). Choosing a target and checking for rocks happen 4 times a
@@ -73,15 +75,40 @@ var mdef: Dictionary
 ## Its guns (WeaponMount). The first one sets the fighting range and the
 ## round speed used for aiming.
 var mounts: Array[WeaponMount] = []
+## Where walk() was last told by the corridor question that this minion is inside, and how far from that spot it is sure to
+## be inside still (-1: nothing is kept). Any leg's distance changes by no more than the minion moves, so within
+## lane_half less its distance to the leg that said yes (and 1 unit for rounding) the answer is still yes. Only walk()
+## reads them; a write of `lane_line` or `lane_half` forgets them.
+var _in_at := Vector2.ZERO
+var _in_r := -1.0  # How far from _in_at the yes still holds.
 ## The lane's points, in world positions, from where it joined the lane to
 ## the enemy end (World.lane_path_from).
 var path := PackedVector2Array()
 ## Which point of `path` it is flying to now (an index into `path`).
 var path_i := 0
+## The whole centre line of its lane, walked from its own end to the enemy's
+## (MapLayout.lane_points). MinionFlight.lane_move measures how far it has
+## strayed from it, and aims back at it, with this.
+var lane_line := PackedVector2Array():
+	set(v):
+		lane_line = v
+		_in_r = -1.0
+## Half the width of its lane's corridor (MapLayout.LANES "half"): a minion
+## further than this from `lane_line` is outside the corridor.
+var lane_half := 900.0:
+	set(v):
+		lane_half = v
+		_in_r = -1.0
+## The leg of `lane_line` this minion was last found inside the corridor on: where MinionFlight._in_corridor() looks
+## first. Only a hint: nothing else reads it.
+var lane_leg := 0
 ## The enemy it is fighting, or null for nobody.
 var target: Unit = null
 ## Seconds until its next "think" (target choice and rock check).
 var think_t := 0.0
+## True for a minion the free waves launched (MinionDirector sets it where it launches a queued
+## minion): the practice range's Freeze waves removes these and no others.
+var free_wave := false
 
 # --- how it flies and fights (filled in from Minions.TYPES) ----------------------------
 
@@ -101,12 +128,12 @@ var aggro := 1000.0
 var aim_error := 0.03
 ## +1 or -1: which way it circles a target (a coin toss at birth).
 var orbit := 1.0
-## Fleet Command orders from the admiral. One of:
+## What the minion is told to do. One of:
 ##   {"type": "lane"} (the default) or {"type": "lane", "lane": id}:
 ##     walk the lane;
 ##   {"type": "move", "pos": Vector2} or {"type": "hold", "pos": Vector2}:
 ##     go to that spot and fight around it (both work the same way here).
-## MinionDirector.set_order() gives each minion its own copy.
+## Nothing sets a minion's order now, so it stays the lane walk.
 var order := {"type": "lane"}
 ## Strength multiplier on its hull, shield and gun damage (1.0 = normal).
 ## It grows with match time (+7% per full 5 minutes) and with the team's
@@ -122,6 +149,10 @@ var _aim_offset := Vector2.ZERO
 ## The push away from nearby asteroids found at the last think (a velocity
 ## change per second, in world units per second, per second).
 var _rock_push := Vector2.ZERO
+## Seconds the minion has been held still by the rocks (MinionFlight.lane_move).
+var _pin_t := 0.0
+## Seconds left in which the rock push is off for it after it was pinned too long.
+var _unpin_t := 0.0
 ## Flips on every tick; on ticks where it becomes true the minion only moves
 ## (see sim_update()).
 var _skip := false
@@ -163,11 +194,15 @@ func setup(w: World, t: int, type_id: String, lane_id: String, at: Vector2, matc
 	# shield per second after 4 s without a hit.
 	shields = ShieldZones.new()
 	shields.setup(float(mdef["shield"]) * stat_scale, float(mdef["shield"]) * 0.1, 4.0, true)
-	speed = float(mdef["speed"])
-	accel = float(mdef["accel"])
-	turn = float(mdef["turn"])
+	# The type's pace (Minions.pace()): the Snub-Fighter flies at
+	# Rules.SMALL_CRAFT_PACE of its row's top speed and accel; the Light Bomber
+	# (its row says 1.0) and the Patrol Leader (size class 1) at 1.0.
+	var pace := Minions.pace(type_id)
+	speed = float(mdef["speed"]) * pace
+	accel = AiSet.minion(team, type_id, "accel", float(mdef["accel"])) * pace
+	turn = AiSet.minion(team, type_id, "turn", float(mdef["turn"]))
 	aggro = float(mdef["aggro"])
-	aim_error = float(mdef["aim_error"])
+	aim_error = AiSet.minion(team, type_id, "aim_error", float(mdef["aim_error"]))
 	vision_radius = float(mdef["vision"])
 	display_name = mdef["label"]
 	# Step 2: circle left or right (a coin toss), start where we were
@@ -183,6 +218,7 @@ func setup(w: World, t: int, type_id: String, lane_id: String, at: Vector2, matc
 	# targets (an AUTO mount, like point defense); the first gun of a
 	# medium-or-bigger minion (the corvette) swings toward the aim point (a
 	# TURRET mount); anything else fires straight ahead (FIXED).
+	var ai_on := AiSet.active()  # asked once: without --ai-set no gun builds a key or reads the table
 	var first := true
 	for wid: String in mdef["weapons"]:
 		var wd: Dictionary = Weapons.get_def(wid)
@@ -193,6 +229,13 @@ func setup(w: World, t: int, type_id: String, lane_id: String, at: Vector2, matc
 			mtype_name = "turret"
 		mounts.append(WeaponMount.new(self, wid, mtype_name, Vector2(radius, 0), 150.0))
 		first = false
+		# A test's own damage for this gun (--ai-set), on the mount's own copy.
+		if ai_on:
+			var own_dmg := AiSet.value(team, wid + "_dmg", -1.0)
+			if own_dmg >= 0.0:
+				var own: Dictionary = mounts[-1].def.duplicate()
+				own["dmg"] = own_dmg
+				mounts[-1].def = own
 	# The first gun's round speed, used to aim (looked up once here instead
 	# of on every fight step).
 	_round_speed = float(mounts[0].def.get("speed", 1000.0))
@@ -205,12 +248,13 @@ func setup(w: World, t: int, type_id: String, lane_id: String, at: Vector2, matc
 
 
 ## Switch to lane `lane_id` and get that lane's path from where we are now.
-## setup() calls it, and so does MinionDirector.set_order() for a "lane"
-## order.
+## setup() calls it.
 func set_lane(lane_id: String) -> void:
 	lane = lane_id
 	path = world.lane_path_from(lane_id, team, position)
 	path_i = 0
+	lane_line = MapLayout.lane_points(lane_id, team)
+	lane_half = float(MapLayout.LANES[lane_id]["half"])
 
 
 ## One tick of `tick_dt` seconds. World calls it every tick. Moving happens
@@ -278,7 +322,91 @@ func sim_update(tick_dt: float) -> void:
 	# Step 6: every gun takes its turn. Damage is scaled by stat_scale, and
 	# minion shots are free (no battery, so null).
 	for m in mounts:
-		m.update(dt, aim, firing, 1.0, stat_scale, 1.0, null)
+		# A nose gun at rest takes the short way (WeaponMount.rest()).
+		if not firing and m.mount_type == WeaponMount.FIXED and m.run == null and not m.is_beam:
+			m.rest(dt, 1.0)
+		else:
+			m.update(dt, aim, firing, 1.0, stat_scale, 1.0, null)
+
+
+## One step of `dt` seconds with no target: down the lane (or to the ordered spot). It is MinionFlight's lane_move()
+## written in one body (speed: a walking minion's step is the commonest thing in a match), with steer(), rock_push() and
+## face() in it: the same sums in the same order, the velocity worked on in one local and written back once. A change to
+## MinionFlight's steer(), rock_push() or face() is made here too. MinionFlight.lane_move() calls this.
+func walk(dt: float) -> void:
+	var goal: Vector2
+	# Step 1: where to go. A "move" or "hold" order goes to the ordered spot (both work the same way here).
+	match str(order.get("type", "lane")):
+		"move", "hold":
+			goal = order.get("pos", position)
+		_:
+			# No lane points at all: head straight for the enemy mothership.
+			if path.is_empty():
+				goal = world.mothership(1 - team).position
+			else:
+				# Move on to the next lane point once within 700 of this one.
+				path_i = Steer.advance(path, path_i, position, 700.0)
+				goal = path[path_i]
+				# Lanes end at the enemy base; the mothership may have moved
+				# (from 20:00), so the last leg goes to where it is now.
+				if path_i >= path.size() - 1:
+					var ems := world.mothership(1 - team)
+					if ems != null and ems.alive:
+						goal = ems.position
+				elif not position.distance_to(_in_at) < _in_r:
+					# A minion outside its lane's corridor (it chased a target or was pushed by rocks) aims
+					# back at the lane line, REJOIN_AHEAD further on, not at the far corner: that would
+					# take it tens of seconds to come back, flying along the jungle's edge.
+					if MinionFlight._in_corridor(self):
+						# Kept for the next steps (see _in_at).
+						_in_at = position
+						_in_r = lane_half - position.distance_to(Util.closest_on_segment(position, lane_line[lane_leg], lane_line[lane_leg + 1])) - 1.0
+					else:
+						var line := Util.project_on_polyline(position, lane_line)
+						if float(line["dist"]) > lane_half:
+							goal = Util.polyline_at(lane_line, float(line["s"]) + MinionFlight.REJOIN_AHEAD)
+	# Step 2: the wanted velocity: straight at the goal at the wave's pace (never faster than
+	# Minions.FORMATION_SPEED), slowing down within 300 of it (stopping within 1).
+	var max_s := minf(speed, Minions.FORMATION_SPEED)
+	var to := goal - position
+	var d := to.length()
+	var want := Vector2.ZERO
+	if d >= 1.0:
+		want = to / d * (max_s if d > 300.0 else max_s * d / 300.0)
+	# Step 3: change the velocity toward it, as MinionFlight.steer() does.
+	var vel := velocity
+	var along_max := accel * Minions.ALONG_ACCEL_MUL * dt
+	var speed_sq := vel.length_squared()
+	if speed_sq <= Minions.MIN_HEADING_SPEED * Minions.MIN_HEADING_SPEED:
+		vel = vel.move_toward(want, along_max)
+	else:
+		var dv := want - vel
+		var heading := vel / sqrt(speed_sq)
+		var along := dv.dot(heading)
+		var side := dv.dot(heading.orthogonal())
+		var side_max := accel * Minions.SIDE_ACCEL_MUL * dt
+		var reach := (along * along) / (along_max * along_max) + (side * side) / (side_max * side_max)
+		if reach <= 1.0:
+			vel = want
+		else:
+			vel += dv / sqrt(reach)
+	# Step 4: the rock push, as MinionFlight.rock_push() does ("going": the goal is still more than 300 away).
+	if _unpin_t > 0.0:
+		_unpin_t -= dt
+	else:
+		vel += _rock_push * dt
+		if vel.length_squared() < MinionFlight.PINNED_SPEED * MinionFlight.PINNED_SPEED and d > 300.0 and _rock_push != Vector2.ZERO:
+			_pin_t += dt
+			if _pin_t >= MinionFlight.PINNED_S:
+				_pin_t = 0.0
+				_unpin_t = MinionFlight.UNPIN_S
+		else:
+			_pin_t = 0.0
+	velocity = vel
+	# Step 5: face the way we fly (MinionFlight.face()), but only when moving faster than
+	# Minions.MIN_HEADING_SPEED, so a nearly still minion doesn't spin on the spot.
+	if vel.length_squared() > Minions.MIN_HEADING_SPEED * Minions.MIN_HEADING_SPEED:
+		rotation = Util.wrap_angle(rotation + clampf(Util.ang_diff(rotation, vel.angle()), -turn * dt, turn * dt))
 
 
 ## Four times a second: choose a target, roll a fresh aiming error and look

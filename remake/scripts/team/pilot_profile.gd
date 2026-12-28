@@ -18,8 +18,8 @@ extends RefCounted
 ## and the paying) live in a part, PilotProfileShop (pilot_profile_shop.gd);
 ## the shop functions here only forward to it.
 ##
-## WHO USES IT: WorldSetup makes one per pilot (and one for a human
-## admiral). Economy pays pilots; MatchRules runs deaths and respawns;
+## WHO USES IT: WorldSetup makes one per pilot (and one for each admiral's
+## seat, human or computer). Economy pays pilots; MatchRules runs deaths and respawns;
 ## WorldHangar launches and docks them; the hangar screen and the AI
 ## pilots (PilotShopping) buy and sell; Ship and ShipStats read the gear
 ## stats; ShipAbilities uses up repair kits; the HUD, scoreboard and end
@@ -36,6 +36,14 @@ var team := 0
 var slot := 0
 ## True for a human (the player, or a human admiral), false for AI pilots.
 var is_human := false
+## True for the crew of a bought fleet ship (a yard ship or a wingman): a profile
+## that is not a pilot. A crew has no money, no gear, no scoreboard line, no share
+## of the ore, no respawn and no shopping trip; its ship is lost for good when it
+## dies. Crew.make() sets it. Pilots keep false.
+var is_crew := false
+## The id of the squad record (Squad) the crew's ship belongs to, or -1 for a
+## pilot. ship_lost events and the audits read it.
+var squad_id := -1
 ## The pilot's own money, in credits. Starts at Rules.START_CREDITS (700).
 var credits := Rules.START_CREDITS
 ## The 6 gear slots (Items.SLOTS). Each is {} (empty) or
@@ -49,6 +57,9 @@ var modules: Array[String] = []
 ## What the pilot is doing: "docked" (in the hangar), "spooling" (waiting
 ## for a hyperspace launch), "flying" or "dead".
 var state := "docked"
+## True when their last ship was lost because its crew drained away (damage_model), not to a shot. Ship.on_killed() sets
+## it at every death; only words on screen read it.
+var crew_lost := false
 ## The ship they are flying now (null when they have none).
 var ship: Ship = null
 ## Seconds left: the respawn countdown while dead, or the hyperspace spool
@@ -62,8 +73,10 @@ var spool_bay: RepairBay = null
 ## when the spool ends; a site destroyed meanwhile is a freed object by then
 ## (it compares equal to null), which finish() counts as a lost site.
 var spool_site: Unit = null
+## True when the pilot docked holding fire with a gun that waited for a new press (damage_model): the next ship's guns wait too.
+var dock_latch := false
 ## An AI pilot's job: "top", "mid" or "bot" (a lane), "jungle" or "flex".
-## A human admiral's own record says "admiral".
+## The admiral's own record (human or computer) says "admiral".
 var role := "mid"
 
 # --- scores -----------------------------------------------------------------------
@@ -78,7 +91,7 @@ var assists := 0
 var minion_kills := 0
 ## Enemy minions another pilot of their team finished off, where they did at
 ## least 10% of the damage in the last 15 s and so shared the bounty
-## (Economy._minion_killed, T-25). An inner count for the test
+## (Economy._minion_killed, user test fork T-25). An inner count for the test
 ## reports: no screen shows it. `assists` is only for pilot ships.
 var minion_assists := 0
 ## Derelict monsters they helped destroy.
@@ -87,6 +100,10 @@ var monster_kills := 0
 var streak := 0
 ## Their longest streak this match.
 var best_streak := 0
+## The match time of each pilot-ship kill of the current streak, oldest first.
+## Emptied when their ship is destroyed. Economy counts a kill in the bounty
+## on them once it is old enough (Economy.grown_kills).
+var kill_times: Array[float] = []
 ## All credits earned this match, after income_mult: pay through earn() and
 ## earn_quietly() (the passive trickle too), not refunds, sales or insurance.
 var earned := 0.0
@@ -97,6 +114,10 @@ var earned := 0.0
 var income_mult := 1.0
 ## All the damage they dealt this match (Combat adds to it).
 var damage_done := 0.0
+## Match time (seconds) of the last damage they dealt (Combat sets it); -999 = never. It outlives a dock.
+var dealt_at := -999.0
+## Match time of the last hit their ship took (Unit.take_hit); -999 = never. It outlives a dock, not a death.
+var taken_at := -999.0
 
 # --- inner workings ---------------------------------------------------------------
 
@@ -107,6 +128,10 @@ var _gear_stats := StatBlock.new()
 var _gear_dirty := true
 ## The shop part (pilot_profile_shop.gd): buying and selling.
 var shop: PilotProfileShop
+
+## The ledger (Ledger): what this pilot bought at the mothership since the last launch and may still take back at the full price. Made
+## empty with the record; World launch empties it (everything bought before a launch has flown).
+var ledger: Ledger
 
 
 ## Make a pilot record: name `name_value`, team `t`, seat `slot_index`, and
@@ -122,15 +147,27 @@ func _init(name_value: String, t: int, slot_index: int, human: bool) -> void:
 		inventory[i] = {}
 	# Make the shop part (it keeps a link back to this record).
 	shop = PilotProfileShop.new(self)
+	# Make the ledger (empty: nothing bought yet).
+	ledger = Ledger.new()
+
+
+## Is this one of the computer's field pilots: not the human, and not an
+## admiral's seat, and not the crew of a bought ship? The measuring tests
+## (tests/fun_probe.gd and its parts) use it to count "AI pilots" only; the
+## computer admiral's seat flies a few field trips (AdmiralField) and is
+## measured by admiral_audit instead.
+func is_ai_pilot() -> bool:
+	return not is_human and role != "admiral" and not is_crew
 
 
 ## Pay the pilot `amount` credits for `reason` ("kill", "minion", "ore"
 ## ...), times income_mult. Nothing happens for 0 or less. It also adds to
 ## `earned` and announces the payment on Events (the game's message board:
 ## credits_earned) with the amount actually paid, so the screens can show
-## "+45 minion". Every payment that has a message goes through here.
+## "+45 minion". Every payment that has a message goes through here. A crew is
+## never paid (it has no money).
 func earn(amount: float, reason: String) -> void:
-	if amount <= 0.0:
+	if amount <= 0.0 or is_crew:
 		return
 	var paid := amount * income_mult
 	credits += paid
@@ -140,8 +177,10 @@ func earn(amount: float, reason: String) -> void:
 
 ## Pay the pilot `amount` credits, times income_mult, without a message: the
 ## steady trickle (Economy.passive_income) and the running pay of a few feature
-## modules. It adds to `credits` and `earned` like earn().
+## modules. It adds to `credits` and `earned` like earn(). A crew is never paid.
 func earn_quietly(amount: float) -> void:
+	if is_crew:
+		return
 	var paid := amount * income_mult
 	credits += paid
 	earned += paid
@@ -169,6 +208,25 @@ func gear_stats() -> StatBlock:
 			else:
 				_gear_stats.add_dict(Items.ITEMS[s["id"]]["stats"])
 	return _gear_stats
+
+
+## The "hull_resist" of each gear item the pilot carries that has one, as a list of shares
+## (0.08 = 8%, a Mk II item counting GearMk2Feature.STAT_MULT times as much), one entry
+## per item. The armour sections turn each into armour points of its own
+## (ArmourSections.gear_a), so two items add their points, not their shares.
+func gear_resists() -> Array:
+	var out: Array = []
+	for s: Dictionary in inventory:
+		if s.is_empty() or s["id"] == Items.KIT["id"]:
+			continue
+		var st: Dictionary = Items.ITEMS[s["id"]]["stats"]
+		if not st.has("hull_resist"):
+			continue
+		var g := float(st["hull_resist"])
+		if s.has("mk"):
+			g *= GearMk2Feature.STAT_MULT
+		out.append(g)
+	return out
 
 
 ## The gear changed: add up the gear stats again next time, and make the
@@ -268,10 +326,7 @@ func sell_slot(i: int) -> void:
 func hull_value() -> float:
 	if hull_id == "":
 		return 0.0
-	var v := float(Ships.HULLS[hull_id]["price"])
-	for m: String in modules:
-		v += Modules.price_for(m, hull_id)
-	return v
+	return Fit.value(Fit.build_from_modules(hull_id, modules))
 
 
 ## Buy hull `id` (our team's state is `ts`); the old hull trades in for
@@ -279,6 +334,19 @@ func hull_value() -> float:
 ## PilotProfileShop.buy_hull().
 func buy_hull(id: String, ts: TeamState) -> String:
 	return shop.buy_hull(id, ts)
+
+
+## What this pilot pays for something that lists at `list_price` credits: that
+## price, or 0 while the pilot is unlocked (UnlockAll). The real code is
+## PilotProfileShop.pay_price().
+func pay_price(list_price: float) -> float:
+	return shop.pay_price(list_price)
+
+
+## May this pilot buy hull `id` as far as the locks go (our team's state is
+## `ts`)? The real code is PilotProfileShop.hull_unlocked().
+func hull_unlocked(id: String, ts: TeamState) -> bool:
+	return shop.hull_unlocked(id, ts)
 
 
 ## "" if module `id` can be fitted now, else why not. The real code is

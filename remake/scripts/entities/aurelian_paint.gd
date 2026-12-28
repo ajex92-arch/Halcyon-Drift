@@ -20,7 +20,14 @@ extends RefCounted
 ##     command, and the engine lights are one more.
 ##   - A ship drawn shorter than TINY_PX screen pixels is only a simple outline
 ##     (a few points), filled and lined: 2 commands.
-##   - The size of every hull is the size of its plain outline in ShipVisual.HULLS
+##   - The nose guns that are part of a hull's picture (the Scout's gun and the Fighter's
+##     twin cannons) can kick back when they fire (GunKick). prepare() notes which
+##     points of such a hull's picture are its guns ("kick" in the record). A hull that
+##     is not kicking is drawn from the whole picture as before; one that is kicking is
+##     drawn from the same triangles in the same order (still one command), with the
+##     points of the guns slid back along the nose (kicked_points()), plus one more line
+##     command for the outlines of the guns.
+##   - The size of every hull is the size of its plain outline in HullTables.OUTLINES
 ##     to within about a tenth, so hits and ranges read the same; only the
 ##     picture changes. A hull is drawn longer or wider where a gun mount sits outside the
 ##     plain outline (see AurelianShapes).
@@ -72,13 +79,15 @@ const VHORR_TINY_TINT := 0.6
 
 ## The prepared hulls: hull id -> prepared hull (see prepare()).
 static var _hulls := {}
+## NEW (CD1b): the prepared hulls that wear fitted parts: "<hull id>|<fit key>|<state>" (DrawCache.fit_cache_key) -> prepared hull (see fitted_hull()). Nothing is stored for a hull that wears nothing.
+static var _fitted := {}
 ## The prepared structures: "<id>|aurelian" or "<id>|vhorr" -> prepared structure.
 static var _structs := {}
 ## A unit hexagon (corners one unit from the middle): the shape of an engine
 ## nozzle, scaled and moved into place by prepare().
 static var _hex := PackedVector2Array()
 ## 1 = Aurelian is drawn with the steel look (always, in play), 0 = drawn with
-## the plain outlines of ShipVisual.HULLS (only while the gallery test compares).
+## the plain outlines of HullTables.OUTLINES (only while the gallery test compares).
 static var _mode := 1
 
 
@@ -110,10 +119,12 @@ static func set_on(is_on: bool) -> void:
 ##             length or the width), "hw" its widest half-width
 ##   "tiny_base", "tiny_to", "tiny_max"  the fill of a tiny drawing: "tiny_base"
 ##             tinted toward "tiny_to" by up to "tiny_max"
+##   "kick"    the picture split for the nose guns' kick (see _kick_parts()), or an
+##             empty dictionary for a hull with no nose gun that kicks
 static func hull(id: String) -> Dictionary:
 	var rec = _hulls.get(id)
 	if rec == null:
-		rec = prepare(AurelianShapes.HULLS.get(id, AurelianShapes.HULLS["fighter"]))
+		rec = prepare(AurelianShapes.HULLS.get(id, AurelianShapes.HULLS[Ships.DEFAULT_HULL]))
 		_hulls[id] = rec
 	return rec
 
@@ -154,6 +165,36 @@ static func mount_sockets(id: String) -> Array:
 	return hull(id)["sockets"]
 
 
+## NEW (CD1b): the prepared record of hull table `raw` with the pieces `extras` added to its own (each a piece in the shape of the pieces
+## of AurelianShapes: id, kind, shade, attach, mirror, pts). The extra pieces come after the hull's own, and prepare() merges them all
+## into one outline. With no extra piece it is prepare(raw, dress) itself, so a hull that wears nothing is drawn as it always was.
+static func compose(raw: Dictionary, extras: Array, dress: int = DRESS_AUREL) -> Dictionary:
+	if extras.is_empty():
+		return prepare(raw, dress)
+	var joined := raw.duplicate()
+	joined["pieces"] = (raw["pieces"] as Array) + extras
+	return prepare(joined, dress)
+
+
+## NEW (CD1b): the prepared hull `id` wearing the fit named `fit` (DrawCache.fit_key) in state `st` (DrawCache.STATE_FIT by default).
+## It is composed once and kept: `make` is a Callable that returns the extra pieces (an Array) and is called only when the store has
+## no record for hull id, fit key and state. An empty `fit` is the plain hull: hull(id) itself, nothing stored, `make` not called.
+static func fitted_hull(id: String, fit: String, make: Callable, st: int = DrawCache.STATE_FIT) -> Dictionary:
+	if fit == "":
+		return hull(id)
+	var key := DrawCache.fit_cache_key(id, fit, st)
+	var rec = _fitted.get(key)
+	if rec == null:
+		rec = compose(AurelianShapes.HULLS.get(id, AurelianShapes.HULLS[Ships.DEFAULT_HULL]), make.call())
+		_fitted[key] = rec
+	return rec
+
+
+## NEW (CD1b): how many fitted hulls the store holds (a test reads it).
+static func fit_cache_size() -> int:
+	return _fitted.size()
+
+
 ## Do all the slow work for one hull table of AurelianShapes or one structure
 ## table of StructureShapes (see hull()), in `dress` (DRESS_AUREL, or DRESS_VHORR:
 ## the Cinder colours, with the table's extra "vhorr" pieces drawn first).
@@ -171,7 +212,7 @@ static func prepare(raw: Dictionary, dress: int = DRESS_AUREL) -> Dictionary:
 			# copy 0 is the piece as written (starboard); copy 1 is its port mirror.
 			var port := copy == 1
 			var at: Vector2 = pc["attach"]
-			var rec := {"id": str(pc["id"]) + ("_port" if port else ""), "kind": str(pc["kind"]), "shade": int(pc["shade"]), "pts": _place(pc["pts"], at, port), "marks": []}
+			var rec := {"id": str(pc["id"]) + ("_port" if port else ""), "kind": str(pc["kind"]), "shade": int(pc["shade"]), "pts": _place(pc["pts"], at, port), "marks": [], "weapon": str(pc.get("weapon", ""))}
 			for mk: Dictionary in pc.get("marks", []):
 				rec["marks"].append({"kind": str(mk["kind"]), "pts": _place(mk["pts"], at, port)})
 			for nz: Vector3 in pc.get("nozzles", []):
@@ -206,8 +247,14 @@ static func prepare(raw: Dictionary, dress: int = DRESS_AUREL) -> Dictionary:
 	var pts := PackedVector2Array()
 	var idx := PackedInt32Array()
 	var cols := PackedColorArray()
+	# The points of the nose guns that can kick (GunKick.FIXED) are noted as ranges of the
+	# picture's points: [first, end) for each, so a kicking hull can move just those points.
+	var gun_ranges: Array = []
 	for rec: Dictionary in placed:
+		var first := pts.size()
 		_add_poly(rec["pts"], _shade(dress, int(rec["shade"])), pts, idx, cols)
+		if rec["kind"] == "mount" and GunKick.FIXED.has(rec["weapon"]) and pts.size() > first:
+			gun_ranges.append([first, pts.size()])
 	for rec: Dictionary in placed:
 		for mk: Dictionary in rec["marks"]:
 			_add_mark(str(mk["kind"]), mk["pts"], pts, idx, cols, dress)
@@ -232,8 +279,67 @@ static func prepare(raw: Dictionary, dress: int = DRESS_AUREL) -> Dictionary:
 	return {"sil": sil, "line": line, "lo": lo, "lo_line": lo_line, "pts": pts, "idx": idx, "cols": cols, "glow_pts": glow_pts, "glow_idx": glow_idx,
 		"nozzles": nozzles, "sockets": sockets, "pieces": placed, "jet": raw.get("jet", []), "len": span, "hw": hw,
 		"tiny_base": Palette.CINDER_HULL if vhorr else Palette.AUREL_HULL, "tiny_to": Palette.CINDER if vhorr else Palette.AMBER,
-		"tiny_max": VHORR_TINY_TINT if vhorr else TINY_TINT}
+		"tiny_max": VHORR_TINY_TINT if vhorr else TINY_TINT, "kick": _kick_parts(placed, gun_ranges, pts, cols)}
 
+
+## The picture of a hull prepared for its nose guns' kick: when the hull has nose guns that
+## can kick (a "mount" piece whose weapon has a row in GunKick.FIXED, such as the Scout's
+## gun and the Fighter's twin cannons), a dictionary of
+##   "weapon"     the weapon id of the first of those guns
+##   "segs"       the picture's points cut into runs, in their order, each [points, is_gun]:
+##                the runs of the guns are the ones that kick back (see kicked_points())
+##   "cols_hot"   the picture's colours with the guns nearly white (the muzzle flash)
+##   "line"       the outline of everything except the guns, closed
+##   "gun_segs"   the outlines of the guns, as line segments in pairs of points
+## else an empty dictionary. `placed` is the placed pieces, `gun_ranges` the [first, end)
+## runs of the picture's points `pts` that belong to the guns, and `cols` its colours.
+static func _kick_parts(placed: Array, gun_ranges: Array, pts: PackedVector2Array, cols: PackedColorArray) -> Dictionary:
+	if gun_ranges.is_empty():
+		return {}
+	# Step 1: cut the points at the guns, and make the colours of the flash.
+	var segs: Array = []
+	var hot := cols.duplicate()
+	var from := 0
+	for run: Array in gun_ranges:
+		var first: int = run[0]
+		var end: int = run[1]
+		if first > from:
+			segs.append([pts.slice(from, first), false])
+		segs.append([pts.slice(first, end), true])
+		for i in range(first, end):
+			var c := hot[i]
+			hot[i] = c.lerp(Color(1.0, 1.0, 1.0, c.a), GunKick.FLASH_WHITE)
+		from = end
+	if from < pts.size():
+		segs.append([pts.slice(from), false])
+	# Step 2: the outline of the hull without its guns, and the outline of each gun.
+	var weapon := ""
+	var rest: Array = []
+	var gun_segs := PackedVector2Array()
+	for rec: Dictionary in placed:
+		if rec["kind"] == "mount" and GunKick.FIXED.has(rec["weapon"]):
+			if weapon == "":
+				weapon = rec["weapon"]
+			var ring: PackedVector2Array = rec["pts"]
+			for i in ring.size():
+				gun_segs.append(ring[i])
+				gun_segs.append(ring[(i + 1) % ring.size()])
+		else:
+			rest.append(rec["pts"])
+	var sil := _merge(rest)
+	var line := sil.duplicate()
+	line.append(sil[0])
+	return {"weapon": weapon, "segs": segs, "cols_hot": hot, "line": line, "gun_segs": gun_segs}
+
+
+## The points of prepared hull `rec` (one that has "kick") as one array in the order of
+## rec["pts"], with the nose guns turned and placed by `guns_at` and everything else by `xf`
+## (both Transform2D). With `guns_at` = `xf` this is `xf` times rec["pts"].
+static func kicked_points(rec: Dictionary, xf: Transform2D, guns_at: Transform2D) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for seg: Array in (rec["kick"] as Dictionary)["segs"]:
+		out.append_array((guns_at if seg[1] else xf) * (seg[0] as PackedVector2Array))
+	return out
 
 ## The colour of plating shade `shade` (0 darkest, 1 hull, 2 lightest) in `dress`.
 static func _shade(dress: int, shade: int) -> Color:
@@ -477,7 +583,12 @@ static func _add_mark(kind: String, poly: PackedVector2Array, pts: PackedVector2
 ##   heat    how hot the engines glow, 0..1.
 ##   alpha   1 = solid; less = see-through (a tower still being built). The caller
 ##           fades the outline colour `edge` itself.
-static func draw_shape(ci: CanvasItem, rec: Dictionary, u: float, rot: float, px: float, edge: Color, edge_w: float, flash: float, heat: float, alpha: float = 1.0) -> void:
+##   kick    how far (design units, 0 = sitting still) the hull's nose guns are pushed
+##           back along the nose (GunKick.fixed_back()); only a hull with nose guns that
+##           can kick (rec["kick"] is not empty) uses it, and only when it is big enough
+##           on the screen to draw its guns.
+##   muzzle  true = the nose guns are drawn nearly white (the flash of a shot).
+static func draw_shape(ci: CanvasItem, rec: Dictionary, u: float, rot: float, px: float, edge: Color, edge_w: float, flash: float, heat: float, alpha: float = 1.0, kick: float = 0.0, muzzle: bool = false) -> void:
 	# Step 1: one turn-and-size for every point, and how long the hull is on the screen.
 	var xf := Transform2D(rot, Vector2(u, u), 0.0, Vector2.ZERO)
 	var screen_len: float = float(rec["len"]) * u / px
@@ -495,19 +606,32 @@ static func draw_shape(ci: CanvasItem, rec: Dictionary, u: float, rot: float, px
 		if DrawParts.outline:
 			ci.draw_polyline(xf * (rec["lo_line"] as PackedVector2Array), line_col, line_w * px * 0.85, false)
 		return
-	# Step 3: the whole hull in one command (already cut into triangles).
-	var cols: PackedColorArray = rec["cols"]
-	if alpha < 1.0:
-		cols = cols.duplicate()
-		for i in cols.size():
-			var c := cols[i]
-			c.a *= alpha
-			cols[i] = c
-	RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), rec["idx"], xf * (rec["pts"] as PackedVector2Array), cols)
-	# Step 4: the amber outline over it (the part that flashes after a hit).
+	# Step 3: the whole hull in one command (already cut into triangles). A hull whose nose
+	# guns are kicking back is still one command: the same triangles, with the points of
+	# the guns put in another place (kicked_points()).
+	# Smooth (antialiased) lines cost three drawing commands each; far out they are drawn plain.
+	var smooth := DrawCache.is_close_px(px)
+	var kicking := kick > 0.0 and alpha >= 1.0 and not (rec["kick"] as Dictionary).is_empty()
+	var guns_at := xf.translated_local(Vector2(-kick, 0.0))
+	if kicking:
+		RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), rec["idx"], kicked_points(rec, xf, guns_at), rec["kick"]["cols_hot"] if muzzle else rec["cols"])
+	else:
+		var cols: PackedColorArray = rec["cols"]
+		if alpha < 1.0:
+			cols = cols.duplicate()
+			for i in cols.size():
+				var c := cols[i]
+				c.a *= alpha
+				cols[i] = c
+		RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), rec["idx"], xf * (rec["pts"] as PackedVector2Array), cols)
+	# Step 4: the amber outline over it (the part that flashes after a hit). A kicking hull's
+	# outline is the hull without its guns, and the guns' own outlines slid back with them.
 	if DrawParts.outline:
-		ci.draw_polyline(xf * (rec["line"] as PackedVector2Array), line_col, line_w * px, true)
-	# Step 5: the engine nozzles' light, all in one command, brighter when the engines burn harder.
+		if kicking:
+			ci.draw_polyline(xf * (rec["kick"]["line"] as PackedVector2Array), line_col, line_w * px, smooth)
+			ci.draw_multiline(guns_at * (rec["kick"]["gun_segs"] as PackedVector2Array), line_col, line_w * px * 0.7)
+		else:
+			ci.draw_polyline(xf * (rec["line"] as PackedVector2Array), line_col, line_w * px, smooth)	# Step 5: the engine nozzles' light, all in one command, brighter when the engines burn harder.
 	var glow_idx: PackedInt32Array = rec["glow_idx"]
 	if not glow_idx.is_empty():
 		var glow_pts: PackedVector2Array = rec["glow_pts"]

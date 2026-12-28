@@ -11,8 +11,10 @@ extends Node
 ##   1. The settings: Game.human_team, World.human_team and World.viewer_team (the
 ##      team whose fog the screen shows; -1 for a spectator).
 ##   2. The seats: the human's pilot record is on the chosen team (slot 0 for a
-##      pilot; the extra Admiral record, slot 12, for an Admiral); the human Admiral
-##      sits on the chosen team only; every pilot of the other team has an AI brain
+##      pilot; the admiral's seat record, Rules.ADMIRAL_SEAT, for an Admiral); the human Admiral
+##      sits on the chosen team only; each side has 5 pilots and the admiral's seat
+##      record (the human's on the human Admiral's side, the computer's on the
+##      other); every pilot of the other team has an AI brain
 ##      and no pilot there is human; the computer Admiral exists for exactly the
 ##      teams that have no human Admiral.
 ##   3. The money: the team without the human earns the difficulty's multiple of its
@@ -40,8 +42,8 @@ extends Node
 ##      pick (see below), and that its highlight colour changes the moment a team
 ##      button is pressed.
 ##  11. With --force-hud and a pilot: the hangar's four tab buttons read "Ships",
-##      "Ship Module", "Pilot Gear" and "Kits", and pressing each one opens the tab
-##      with the key the code uses ("Ships", "Modules", "Gear", "Kits"), which the HUD
+##      "Parts", "Pilot Gear" and "Kits", and pressing each one opens the tab
+##      with the key the code uses ("Ships", "Parts", "Gear", "Kits"), which the HUD
 ##      reads from Hangar.tab.
 ## It prints "team_check: N failures" (0 = all good), then quits.
 ## With --settings-check=<text> it also builds the start screen, presses a team's
@@ -69,7 +71,7 @@ extends Node
 ## ship, so it is only for this check.
 
 ## The enemy income multiplier of each difficulty level, as the check expects it.
-const EXPECTED := {"easy": 0.75, "medium": 1.0, "hard": 1.25, "very_hard": 1.5, "extreme": 2.0}
+const EXPECTED := {"easy": 1.0, "medium": 1.0, "hard": 1.0, "very_hard": 1.5, "extreme": 2.0}
 ## Two numbers closer than this count as equal (float noise).
 const TOLERANCE := 1e-9
 ## How far in front of the human's mothership the camera starts (world units).
@@ -170,11 +172,15 @@ func _check_seats(seat: String, human_team: int) -> void:
 				humans_here += 1
 			elif not world.pilot_ai.has(p):
 				without_brain += 1
-		var want_pilots := Rules.PILOTS_PER_TEAM + (1 if (mine and seat == "admiral") else 0)
+		var human_admiral := mine and seat == "admiral"
+		# A side is its pilots and the admiral's seat: one more record, in slot
+		# Rules.ADMIRAL_SEAT, the human Admiral's or the computer Admiral's.
+		var want_pilots := Rules.PILOTS_PER_TEAM + 1
 		_check("team %d has %d pilot records" % [t, want_pilots], pilots == want_pilots, str(pilots))
+		var seat_profile: PilotProfile = world.admiral_profile[t]
+		_check("team %d: the admiral's seat record is team %d slot %d and %s" % [t, t, Rules.ADMIRAL_SEAT, "the human's" if human_admiral else "the computer's"], seat_profile != null and seat_profile.team == t and seat_profile.slot == Rules.ADMIRAL_SEAT and seat_profile.is_human == human_admiral, "none" if seat_profile == null else "team %d slot %d human %s" % [seat_profile.team, seat_profile.slot, seat_profile.is_human])
 		_check("team %d: %d human record(s) there" % [t, 1 if (mine and seat != "spectator") else 0], humans_here == (1 if (mine and seat != "spectator") else 0), str(humans_here))
 		_check("team %d: every pilot but the human has an AI brain" % t, without_brain == 0, str(without_brain))
-		var human_admiral := mine and seat == "admiral"
 		_check("team %d: the Admiral's chair is %s" % [t, "the human's" if human_admiral else "the computer's"], world.teams[t].admiral == ("human" if human_admiral else "ai"), world.teams[t].admiral)
 		_check("team %d: the computer Admiral is %s" % [t, "absent" if human_admiral else "there"], (world.admiral_ai[t] == null) == human_admiral)
 
@@ -185,6 +191,12 @@ func _check_money(human_team: int) -> void:
 	for t in 2:
 		var mult := enemy_mult if (human_team >= 0 and t != human_team) else 1.0
 		_near("team %d treasury multiplier is x%.2f" % [t, mult], world.teams[t].income_mult, mult)
+		# The level the screens name: the enemy team of the human carries the match's level, every other team "" (no human seat: both).
+		var level := world.teams[t].difficulty_level
+		if human_team >= 0 and t != human_team:
+			_check("team %d: the enemy team keeps the match's level '%s'" % [t, Game.difficulty], level == Game.difficulty, "'%s'" % level)
+		else:
+			_check("team %d: no level on the human's team or without a human seat" % t, level == "", "'%s'" % level)
 		var worst := 0.0
 		for p: PilotProfile in world.profiles:
 			if p.team == t:
@@ -297,6 +309,7 @@ func _check_accent(seat: String, human_team: int) -> void:
 	# What the widgets really show.
 	var title: Label = hud.me_panel._me_title
 	_check("the top-left panel's first line is %s" % who, _same(title.get_theme_color("font_color"), want), str(title.get_theme_color("font_color")))
+	_check("the top bar's test tags are %s" % who, _same(hud.top_bar._tags.get_theme_color("font_color"), want))
 	var card := CardButton.new("Card", "", "", 0.0)
 	card.set_state(false, true)
 	_check("a selected card's border is %s" % who, _same((card.get_theme_stylebox("panel") as StyleBoxFlat).border_color, want))
@@ -335,8 +348,8 @@ func _check_hangar_tabs() -> void:
 	if hud == null or hud.hangar == null:
 		_check("the hangar exists for the tab names (--force-hud, a pilot)", false)
 		return
-	var shown := ["Ships", "Ship Module", "Pilot Gear", "Kits"]
-	var keys := ["Ships", "Modules", "Gear", "Kits"]
+	var shown := ["Ships", "Parts", "Pilot Gear", "Kits"]
+	var keys := ["Ships", "Parts", "Gear", "Kits"]
 	var buttons: Array[Button] = hud.hangar._tab_buttons
 	_check("the hangar has four tab buttons", buttons.size() == 4, str(buttons.size()))
 	if buttons.size() != 4:
@@ -375,6 +388,8 @@ func _check_start_accent() -> void:
 		Game.team_error = ""
 		Game._difficulty_open = false
 		Game._team_open = false
+		Game._unlock_open = false
+		Game._fog_off_open = false
 		var screen: StartScreen = (load("res://scenes/ui/start_screen.tscn") as PackedScene).instantiate()
 		add_child(screen)
 		_check_screen_accent(screen, ACCENT_VHORR if side == Rules.CINDER else ACCENT_AUREL, "start screen made with %s chosen" % Rules.TEAM_DISPLAY[side])
@@ -414,9 +429,9 @@ func _seat_blocked(screen: StartScreen) -> bool:
 ## _short_texts() reads them: the rules, the Admiral's body, the Pilot's body and
 ## the controls line. The Pilot body is the same for both teams: it names no team.
 const SHORT_TEXTS := [
-	"Two motherships face each other across three lanes joined by a crossing down the middle.",
-	"Spend the team treasury. You can launch a ship of your own.",
-	"Buy a ship, modules and pilot gear with your own credits; earn them from minion last hits, kills, assists, jungle derelicts and your share of every ore delivery.",
+	"Two motherships face each other across three lanes, with the jungle and its ore between them.",
+	"Lead the fleet. Use team funds to build ships and research upgrades. You can fly too.",
+	"Buy a ship, parts and pilot gear with your own credits; earn them from minion last hits, kills, assists, Scum bounties and your share of every ore delivery while you're alive.",
 	"Mouse aims · W thrust · S brake · A / D slide sideways · F dock · B hangar · Tab board · Space center the camera on your ship (hold to follow it) · Press H for keybindings.",
 ]
 

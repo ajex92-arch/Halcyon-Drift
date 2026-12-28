@@ -23,7 +23,7 @@ extends RefCounted
 static func build(h: Hangar) -> void:
 	var w := h._card_width(2)
 	var g := h._grid(2)
-	h._make_card(g, "kit", String(Items.KIT["label"]), "%s\nStacks of %d share one gear slot." % [Items.KIT["blurb"], int(Items.KIT["stack"])], w, func() -> void: buy(h))
+	h._make_card(g, "kit", String(Items.KIT["label"]), "%s\nStacks of %d share one gear slot." % [Items.kit_blurb(Game.variant_for(Game.human_team, "damage_model") == "on"), int(Items.KIT["stack"])], w, func() -> void: buy(h))
 
 
 ## Write the footer of the kit card `c` on hangar `h`: "N credits · you
@@ -31,7 +31,7 @@ static func build(h: Hangar) -> void:
 ## `shop`). The card is dim when we may not shop or can't buy one.
 static func refresh_card(h: Hangar, c: CardButton, shop: bool) -> void:
 	var b := h.profile.kit_blocker()
-	c.foot.text = "%d credits  ·  you have %d" % [int(Items.KIT["price"]), h.profile.kit_count()] + ("" if b == "" or not shop else "  ·  " + b)
+	c.foot.text = "%d credits  ·  you have %d" % [int(h.profile.pay_price(float(Items.KIT["price"]))), h.profile.kit_count()] + ("" if b == "" or not shop else "  ·  " + b)
 	c.foot.visible = true
 	c.set_state(not shop or b != "", false)
 
@@ -44,7 +44,7 @@ static func buy(h: Hangar) -> void:
 	if not h.can_shop_goods():
 		Events.toast.emit("Repair kits are bought at the mothership.")
 		return
-	var err := h.profile.buy_kit()
+	var err := HumanCmd.run(h.world, "buy_kit")
 	if err != "":
 		Events.toast.emit(err)
 	else:

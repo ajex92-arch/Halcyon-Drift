@@ -2,10 +2,10 @@ class_name PilotMiningFeature
 extends RefCounted
 ## WHAT THIS IS: the feature module for idea C7, pilots mining (variants
 ## pilot_mining:hold and pilot_mining:extractor). REQ-CHANGE: it breaks two
-## of the user's requirements - "resource nodes should not be able to be
-## mined by players at hardpoints" and "remove pilot independent
-## extractors". It is built as an opt-in variant so it can be measured. FLAG
-## for the user: the extractor is a repeatable money sink (500 credits each
+## of the requirements - resource nodes should not be able to be
+## mined by players at hardpoints, and remove pilot independent
+## extractors. It is built as an opt-in variant so it can be measured. FLAG
+## for the designer: the extractor is a repeatable money sink (500 credits each
 ## time it is rebuilt).
 ##
 ## HOW IT WORKS: two values.
@@ -173,8 +173,9 @@ func build_blocker(p: PilotProfile, n: ResourceNode) -> String:
 		return "You already have an extractor"
 	if node_taken(n):
 		return "That node already has an extractor"
-	if p.credits < EXTRACTOR_COST:
-		return "Not enough credits (%d short)" % int(ceil(EXTRACTOR_COST - p.credits))
+	var price := p.pay_price(EXTRACTOR_COST)
+	if p.credits < price:
+		return "Not enough credits (%d short)" % int(ceil(price - p.credits))
 	return ""
 
 
@@ -192,7 +193,7 @@ func build_extractor(p: PilotProfile, n: ResourceNode) -> String:
 	var b := build_blocker(p, n)
 	if b != "":
 		return b
-	p.credits -= EXTRACTOR_COST
+	p.credits -= p.pay_price(EXTRACTOR_COST)
 	var e := PilotExtractor.new()
 	world.registry.attach(e)
 	e.setup(world, p, n)
@@ -240,7 +241,7 @@ func _ai_think(ship: Ship, brain: PilotAI) -> void:
 		return
 	if ship.velocity.length() >= 0.4 * ship.f_max or ship.hull_frac() < 0.5 or brain.fallback_t > 0.0 or brain.evade_t > 0.0:
 		return
-	if ts.defending(world.time) or (ts.siege_lane != "" and (not ship.is_small() or ship.hull_id == "bomber")):
+	if ts.defending(world.time) or (ts.siege_lane != "" and (not ship.is_small() or Ships.has_role(ship.hull_id, "siege"))):
 		return
 	if world.any_enemy_ship_near(ship.global_position, ENEMY_RANGE, ship.team):
 		return

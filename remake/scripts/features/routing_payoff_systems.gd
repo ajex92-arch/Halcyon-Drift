@@ -8,7 +8,7 @@ extends PilotSystems
 ##
 ## HOW IT WORKS: set_energy_and_shields() calls the original through super.
 ## After it, ShipControls.energy_request is 0 or more only when the original
-## rule asked for a routing (that rule is the existing "skill above 0.55"
+## rule asked for a routing (that rule is the PilotEnergyRules energy_skill
 ## one; this part adds no skill rule of its own). If so, and the pilot is not
 ## retreating, not weak (below 40% hull) and not asking for Shields, it looks
 ## at its target (or, with none, the nearest visible enemy pilot ship within

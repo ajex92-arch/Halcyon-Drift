@@ -2,10 +2,9 @@ class_name RoleScaling
 extends CombatScaling
 ## WHAT THIS IS: the damage calculator (CombatScaling) with a list of extra
 ## rules that feature modules can plug in. The combat_roles features use it
-## for the rules that depend on WHO hit WHAT and from WHERE: the Lance's
-## rear-shield bonus (LanceRoleFeature), the energy-routing overcharge
-## (RoutingPayoffFeature) and the torpedo change (BomberRoleFeature). The Lance
-## bonus and the torpedo change are damage modifiers: they plug in only while
+## for the rules that depend on WHO hit WHAT and from WHERE: the energy-routing
+## overcharge (RoutingPayoffFeature) and the torpedo change (BomberRoleFeature).
+## The torpedo change is a damage modifier: it plugs in only while
 ## the damage modifiers are kept, so with them removed only the energy-routing
 ## overcharge uses this calculator.
 ##
@@ -19,8 +18,8 @@ extends CombatScaling
 ## swaps this calculator into world.combat.scaling, and later calls reuse
 ## it.
 ##
-## WHO USES IT: only feature modules (LanceRoleFeature,
-## RoutingPayoffFeature, BomberRoleFeature) call attach() from their
+## WHO USES IT: only feature modules (RoutingPayoffFeature,
+## BomberRoleFeature) call attach() from their
 ## install(). Combat.apply_damage() uses it without knowing, through
 ## Combat.scaling. It never runs unless one of those features is on.
 

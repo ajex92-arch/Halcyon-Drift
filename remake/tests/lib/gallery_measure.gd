@@ -13,15 +13,16 @@ extends RefCounted
 ## and how long Godot's "process" step takes (Performance.TIME_PROCESS, which
 ## includes every _process and _draw call of the ships and units; Godot only
 ## refreshes it once a second, with the slowest frame of that second, so it is
-## a rough hint and not an average). The parts bench also splits each frame at the
-## start of its drawing (the RenderingServer's frame_pre_draw signal) into the
-## game's own work (script ms) and Godot's drawing (render ms). The looks
-## are interleaved, so a slow patch of the computer hits all of them alike.
+## a rough hint and not an average). bench() and the parts bench also split each
+## frame at the start of its drawing (the RenderingServer's frame_pre_draw
+## signal) into the game's own work (script ms) and Godot's drawing (render ms).
+## The looks are interleaved, so a slow patch of the computer hits all of them alike.
 ##   - bench(): spreads 70 ships and 70 minions per team over a play-zoom view,
 ##     freezes nothing but moves nothing (the gallery stopped the match), and
 ##     measures three looks: only the Aurelian half drawn, both teams drawn
 ##     with Cinder alien, both teams with Cinder plain. What differs between
-##     the looks is the cost of drawing.
+##     the looks is the cost of drawing. It prints the frame mean, the 95th
+##     percentile, the median, the draw calls and the script and render split.
 ##   - bench_parts() (the draw-cost table): the same crowd and
 ##     looks, but each look is measured once per SWITCH SET of DrawParts: all
 ##     parts on, each part off alone, all parts off. What differs between the
@@ -53,6 +54,14 @@ const LOOKS := ["aurelian only", "cinder alien", "cinder plain"]
 ## the turrets of both teams (the game as it is), the steel hulls without turrets,
 ## and the plain old outlines without turrets.
 const STEEL_LOOKS := ["steel+turrets", "steel", "plain"]
+## The two looks of the stream measurement (--live-look=streams), in the order they are
+## measured: the big hulls with a stream from each nozzle (the game as it is) and the one
+## stream every ship had before.
+const STREAM_LOOKS := ["streams", "one stream"]
+## The two looks of the gun-kick measurements (--live-look=kick and --bench-look=kick), in the
+## order they are measured: guns that kick back when they fire (the game as it is) and guns that
+## sit still.
+const KICK_LOOKS := ["kick", "no kick"]
 ## How many times the bench goes round the three looks.
 const BENCH_ROUNDS := 4
 ## How many times the parts bench goes round its looks and switch sets (the
@@ -71,6 +80,13 @@ const LIVE_STRETCH := 300
 var gallery: Node
 ## How many frames each measurement takes (BENCH_FRAMES, or --bench-frames=N).
 var frames := BENCH_FRAMES
+## The pilot ships whose guns the gun-kick bench makes fire on every frame (empty otherwise).
+var _firing: Array = []
+## Which way the gun-kick bench's cooldowns went on the last frame.
+var _flip := false
+## The frame times (ms, sorted) of the latest _measure(), so bench() can take the
+## median over all its rounds.
+var last_times: Array = []
 
 
 ## Remember the gallery that made us, and read --bench-frames.
@@ -108,7 +124,9 @@ func _make_crowd(size: Vector2, z: float) -> Array:
 
 ## Run the bench at a view `view` world units wide (or --bench-view=N) and
 ## print, for each look, the average and the 95th percentile of the frame time,
-## the average process time, and the draw calls of the last frame.
+## the average process time, and the draw calls of the last frame, then the
+## median of all the frames of all the rounds and the average script and render
+## split (see _measure(); both are 0 in a headless run, which has no renderer).
 func bench(view: float) -> void:
 	view = float(Game.opt("bench-view", view))
 	var size := gallery.get_viewport().get_visible_rect().size
@@ -117,25 +135,31 @@ func bench(view: float) -> void:
 	# Step 1: the crowd.
 	var crowd := _make_crowd(size, z)
 	await gallery.wait_frames(30)
-	# Step 2: go round the looks several times; keep every measurement.
+	# Step 2: go round the looks several times; keep every measurement and every frame time.
 	var results := {}
+	var pooled := {}
 	for look: String in LOOKS:
 		results[look] = []
+		pooled[look] = []
 	for _r in int(Game.opt("bench-rounds", BENCH_ROUNDS)):
 		for look: String in LOOKS:
 			for u: Unit in crowd:
 				u.visible = look != "aurelian only" or u.team == 0
 			CinderPaint.set_alien(look != "cinder plain")
 			results[look].append(await _measure())
+			pooled[look].append_array(last_times)
 	CinderPaint.set_alien(true)
-	# Step 3: print the average over the rounds.
+	# Step 3: print the average over the rounds, and the median of all the frames.
 	for look: String in LOOKS:
-		var sums := [0.0, 0.0, 0.0, 0.0]
+		var sums := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 		for r: Array in results[look]:
-			for i in 4:
+			for i in 6:
 				sums[i] += float(r[i])
 		var n := float(results[look].size())
-		print("bench %-14s: frame mean %.2f ms, p95 %.2f ms, game work (process) %.2f ms, draw calls %d" % [look, sums[0] / n, sums[1] / n, sums[2] / n, int(sums[3] / n)])
+		var all_times: Array = pooled[look]
+		all_times.sort()
+		var median := float(all_times[int(all_times.size() * 0.5)]) if not all_times.is_empty() else 0.0
+		print("bench %-14s: frame mean %.2f ms, p95 %.2f ms, game work (process) %.2f ms, draw calls %d, median %.2f ms, script %.2f ms, render %.2f ms" % [look, sums[0] / n, sums[1] / n, sums[2] / n, int(sums[3] / n), median, sums[4] / n, sums[5] / n])
 
 
 ## The steel bench (--bench-look=steel): the same crowd as bench(), measured for
@@ -167,6 +191,92 @@ func bench_steel(view: float) -> void:
 				sums[i] += float(r[i])
 		var n := float(results[look].size())
 		print("bench %-14s: frame mean %.2f ms, p95 %.2f ms, game work (process) %.2f ms, draw calls %d" % [look, sums[0] / n, sums[1] / n, sums[2] / n, int(sums[3] / n)])
+
+
+## The gun-kick bench (--bench-look=kick): the same crowd as bench(), with every gun of every
+## pilot ship made to fire again on every frame (the cooldown goes up and down, so each frame
+## the painters see a new shot: all guns at the full kick, and the muzzles bright, all the
+## time, the worst case), measured with the kick on and with the kick off (GunKick.set_on()),
+## interleaved in rounds. What differs is the cost of the kick at its worst. The crowd keeps
+## its spots, the match is frozen, and nothing in the match changes.
+func bench_kick(view: float) -> void:
+	view = float(Game.opt("bench-view", view))
+	var size := gallery.get_viewport().get_visible_rect().size
+	var z := size.x / view
+	gallery.aim_camera(gallery.home, z)
+	var crowd := _make_crowd(size, z)
+	for u: Unit in crowd:
+		if u is Ship:
+			_firing.append(u)
+	await gallery.wait_frames(30)
+	var results := {}
+	for look: String in KICK_LOOKS:
+		results[look] = []
+	for _r in int(Game.opt("bench-rounds", BENCH_ROUNDS)):
+		for look: String in KICK_LOOKS:
+			for u: Unit in crowd:
+				u.visible = true
+			GunKick.set_on(look == "kick")
+			results[look].append(await _measure())
+	GunKick.set_on(true)
+	var guns := 0
+	for s: Ship in _firing:
+		guns += s.mounts.size()
+	print("bench kick: %d pilot ships, %d guns, every gun fires on every frame" % [_firing.size(), guns])
+	_firing.clear()
+	for look: String in KICK_LOOKS:
+		var sums := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+		for r: Array in results[look]:
+			for i in 6:
+				sums[i] += float(r[i])
+		var n := float(results[look].size())
+		print("bench %-14s: frame mean %.2f ms, p95 %.2f ms, game work (process) %.2f ms, draw calls %d, script %.2f ms, render %.2f ms" % [look, sums[0] / n, sums[1] / n, sums[2] / n, int(sums[3] / n), sums[4] / n, sums[5] / n])
+
+
+## Make every gun of the bench's pilot ships fire again: the cooldown goes up on one frame
+## and down on the next, the way a gun that fires and recovers does.
+func _fire_all() -> void:
+	_flip = not _flip
+	for s: Ship in _firing:
+		for m: WeaponMount in s.mounts:
+			m.cd = 0.5 if _flip else 0.0
+
+
+## The stream bench (--bench-look=streams): the same busy crowd as bench() with
+## --bench-busy (the ships burn their engines; about one ship in five is a big hull, far
+## more than a real fight has), measured for the two looks of STREAM_LOOKS, interleaved:
+## the big hulls with a stream from each nozzle, and the one stream every ship had. What
+## differs is the cost of the streams (the per-frame hop and the extra dots).
+func bench_streams(view: float) -> void:
+	view = float(Game.opt("bench-view", view))
+	var size := gallery.get_viewport().get_visible_rect().size
+	var z := size.x / view
+	gallery.aim_camera(gallery.home, z)
+	var crowd := _make_crowd(size, z)
+	_make_busy(crowd)
+	var big := 0
+	for u: Unit in crowd:
+		if u is Ship and EngineStreams.HULLS.has((u as Ship).hull_id):
+			big += 1
+	print("bench streams: %d ships of the crowd are big hulls" % big)
+	await gallery.wait_frames(30)
+	var results := {}
+	for look: String in STREAM_LOOKS:
+		results[look] = []
+	for _r in int(Game.opt("bench-rounds", BENCH_ROUNDS)):
+		for look: String in STREAM_LOOKS:
+			EngineStreams.set_on(look == "streams")
+			# Let the flames settle after the switch (every big hull changes its dot count).
+			await gallery.wait_frames(40)
+			results[look].append(await _measure())
+	EngineStreams.set_on(true)
+	for look: String in STREAM_LOOKS:
+		var sums := [0.0, 0.0, 0.0, 0.0]
+		for r: Array in results[look]:
+			for i in 4:
+				sums[i] += float(r[i])
+		var n := float(results[look].size())
+		print("bench %-10s: frame mean %.2f ms, p95 %.2f ms, game work (process) %.2f ms, draw calls %d" % [look, sums[0] / n, sums[1] / n, sums[2] / n, int(sums[3] / n)])
 
 
 ## Switch to the steel look `look` of STEEL_LOOKS: the steel hulls and the
@@ -246,6 +356,9 @@ func _measure(redraw_off := false) -> Array:
 	var split_n := 0
 	var last := Time.get_ticks_usec()
 	for _i in frames:
+		# The gun-kick bench: every gun fires again before each frame.
+		if not _firing.is_empty():
+			_fire_all()
 		await gallery.get_tree().process_frame
 		var now := Time.get_ticks_usec()
 		times.append(float(now - last) / 1000.0)
@@ -259,6 +372,7 @@ func _measure(redraw_off := false) -> Array:
 	RenderingServer.frame_pre_draw.disconnect(_on_pre_draw)
 	RenderingServer.frame_post_draw.disconnect(_on_post_draw)
 	times.sort()
+	last_times = times
 	var total := 0.0
 	for ms: float in times:
 		total += ms
@@ -501,6 +615,121 @@ func live_steel(view: float) -> void:
 		var frames := maxf(1.0, s[2])
 		var samples := maxf(1.0, s[4])
 		print("live %-14s: %d frames, frame mean %.2f ms, game work (process) %.2f ms, %.0f units near the camera" % [look, s[2], s[0] / frames, s[1] / frames, s[3] / samples])
+
+
+## The engine streams inside a real match (--live-look=streams): like live_steel(), but
+## the big hulls' flames switch between a stream from each nozzle and the one stream every
+## ship had (EngineStreams.set_on()) every 5 seconds of match time, so what the streams
+## cost is measured in the same match, in the same fights. With --late the match starts at
+## 25:00, fully teched, with capital ships (give --secs as the match time to stop at).
+func live_streams(view: float) -> void:
+	var secs := float(Game.opt("secs", 480.0))
+	var world: World = gallery.world
+	var size := gallery.get_viewport().get_visible_rect().size
+	var z := size.x / view
+	world.camera.free = true
+	world.camera.set_process(false)
+	world.camera.target_zoom = z
+	world.camera.zoom = Vector2(z, z)
+	# Per look: [frame ms, process ms, frames, units near the camera, big hulls near the camera, samples].
+	var sums := {}
+	for look: String in STREAM_LOOKS:
+		sums[look] = [0.0, 0.0, 0, 0, 0, 0]
+	var which := 0
+	EngineStreams.set_on(true)
+	# The match time to leave out the first minute from (a late match starts at 25:00).
+	var start := world.time
+	var stretch := 0
+	var last := Time.get_ticks_usec()
+	var scratch: Array = []
+	while world.time < secs:
+		await gallery.get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		stretch += 1
+		if stretch % 120 == 1:
+			world.camera.global_position = _busiest(world)
+		if world.time > start + LIVE_SKIP:
+			var s: Array = sums[STREAM_LOOKS[which]]
+			s[0] += float(now - last) / 1000.0
+			s[1] += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+			s[2] += 1
+			if stretch % 30 == 0:
+				for obj in world.unit_hash.query(world.camera.global_position, view * 0.58, scratch):
+					if is_instance_valid(obj) and (obj as Unit).alive:
+						s[3] += 1
+						s[4] += 1 if obj is Ship and EngineStreams.HULLS.has((obj as Ship).hull_id) else 0
+				s[5] += 1
+		last = now
+		if stretch >= LIVE_STRETCH:
+			stretch = 0
+			which = (which + 1) % STREAM_LOOKS.size()
+			EngineStreams.set_on(which == 0)
+	EngineStreams.set_on(true)
+	for look: String in STREAM_LOOKS:
+		var s: Array = sums[look]
+		var frames := maxf(1.0, s[2])
+		var samples := maxf(1.0, s[5])
+		print("live %-10s: %d frames, frame mean %.2f ms, game work (process) %.2f ms, %.0f units near the camera (%.1f of them big hulls)" % [look, s[2], s[0] / frames, s[1] / frames, s[3] / samples, s[4] / samples])
+
+
+## The gun kick inside a real match (--live-look=kick): like live_streams(), but the guns
+## switch between kicking back when they fire and sitting still (GunKick.set_on()) every 5
+## seconds of match time, so what the kick costs is measured in the same match, in the same
+## fights. It also counts, per look, the ship guns near the camera whose cooldown is running
+## when it samples (they have just fired), so the numbers can be read against how much
+## firing there was. With --late the match starts at 25:00, fully teched, with capital ships
+## (give --secs as the match time to stop at).
+func live_kick(view: float) -> void:
+	var secs := float(Game.opt("secs", 480.0))
+	var world: World = gallery.world
+	var size := gallery.get_viewport().get_visible_rect().size
+	var z := size.x / view
+	world.camera.free = true
+	world.camera.set_process(false)
+	world.camera.target_zoom = z
+	world.camera.zoom = Vector2(z, z)
+	# Per look: [frame ms, process ms, frames, units near the camera, guns kicking, samples].
+	var sums := {}
+	for look: String in KICK_LOOKS:
+		sums[look] = [0.0, 0.0, 0, 0, 0, 0]
+	var which := 0
+	GunKick.set_on(true)
+	# The match time to leave out the first minute from (a late match starts at 25:00).
+	var start := world.time
+	var stretch := 0
+	var last := Time.get_ticks_usec()
+	var scratch: Array = []
+	while world.time < secs:
+		await gallery.get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		stretch += 1
+		if stretch % 120 == 1:
+			world.camera.global_position = _busiest(world)
+		if world.time > start + LIVE_SKIP:
+			var s: Array = sums[KICK_LOOKS[which]]
+			s[0] += float(now - last) / 1000.0
+			s[1] += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+			s[2] += 1
+			if stretch % 30 == 0:
+				for obj in world.unit_hash.query(world.camera.global_position, view * 0.58, scratch):
+					if is_instance_valid(obj) and (obj as Unit).alive:
+						s[3] += 1
+						# The guns that have just fired are the ones with a cooldown running.
+						if obj is Ship:
+							for m: WeaponMount in (obj as Ship).mounts:
+								s[4] += 1 if m.cd > 0.0 else 0
+				s[5] += 1
+		last = now
+		if stretch >= LIVE_STRETCH:
+			stretch = 0
+			which = (which + 1) % KICK_LOOKS.size()
+			GunKick.set_on(which == 0)
+	GunKick.set_on(true)
+	for look: String in KICK_LOOKS:
+		var s: Array = sums[look]
+		var frames := maxf(1.0, s[2])
+		var samples := maxf(1.0, s[5])
+		print("live %-8s: %d frames, frame mean %.2f ms, game work (process) %.2f ms, %.0f units near the camera (%.1f ship guns on cooldown)" % [look, s[2], s[0] / frames, s[1] / frames, s[3] / samples, s[4] / samples])
 
 
 ## The centre of the densest knot of pilot ships and minions (the spot

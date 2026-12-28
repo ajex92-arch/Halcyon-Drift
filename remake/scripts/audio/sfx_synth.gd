@@ -11,6 +11,8 @@ extends RefCounted
 ##     or down while it plays.
 ##   - noise() makes a burst of hiss from random numbers, with the deep
 ##     rumble filtered out.
+##   - delayed() puts a stretch of silence in front of a note or a burst, so a
+##     second note can start a set time after the first (PingSounds uses it).
 ##   - envelope() shapes the loudness: a very fast rise (12 ms) and then a
 ##     smooth fade to silence, so a sound starts without a click and dies
 ##     away.
@@ -114,6 +116,20 @@ static func noise(dur: float, peak: float, rng: RandomNumberGenerator) -> Packed
 		prev_x = x
 		prev_y = y
 		out[i] = y * envelope(float(i) / RATE, dur, peak)
+	return out
+
+
+## `layer` (the samples of a tone() or noise()) with `delay` seconds of silence in front of it: int(RATE * delay)
+## samples of 0.0, then the layer unchanged. A delay of 0 or less puts nothing in front (the content is the layer's own).
+## Mixed with other layers by bake(), it makes a layer start `delay` seconds into the sound.
+static func delayed(layer: PackedFloat32Array, delay: float) -> PackedFloat32Array:
+	# Step 1: room for the silence and the layer (resize fills the new samples with 0.0).
+	var lead := int(RATE * maxf(delay, 0.0))
+	var out := PackedFloat32Array()
+	out.resize(lead + layer.size())
+	# Step 2: copy the layer in after the silence.
+	for i in layer.size():
+		out[lead + i] = layer[i]
 	return out
 
 

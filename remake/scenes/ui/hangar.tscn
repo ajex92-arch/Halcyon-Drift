@@ -49,10 +49,17 @@ focus_mode = 0
 mouse_filter = 0
 text = "Close (B)"
 
-[node name="BayRow" type="HBoxContainer" parent="Col"]
+[node name="BayScroll" type="ScrollContainer" parent="Col"]
 layout_mode = 2
+mouse_filter = 1
+horizontal_scroll_mode = 0
+
+[node name="BayRow" type="HFlowContainer" parent="Col/BayScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
 mouse_filter = 2
-theme_override_constants/separation = 6
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 6
 
 [node name="Tabs" type="HBoxContainer" parent="Col"]
 layout_mode = 2
@@ -66,12 +73,12 @@ focus_mode = 0
 mouse_filter = 0
 text = "Ships"
 
-[node name="Modules" type="Button" parent="Col/Tabs"]
+[node name="Parts" type="Button" parent="Col/Tabs"]
 custom_minimum_size = Vector2(110, 32)
 layout_mode = 2
 focus_mode = 0
 mouse_filter = 0
-text = "Ship Module"
+text = "Parts"
 
 [node name="Gear" type="Button" parent="Col/Tabs"]
 custom_minimum_size = Vector2(110, 32)
@@ -86,6 +93,14 @@ layout_mode = 2
 focus_mode = 0
 mouse_filter = 0
 text = "Kits"
+
+[node name="Wing" type="Button" parent="Col/Tabs"]
+custom_minimum_size = Vector2(110, 32)
+layout_mode = 2
+focus_mode = 0
+mouse_filter = 0
+visible = false
+text = "Wing"
 
 [node name="Scroll" type="ScrollContainer" parent="Col"]
 custom_minimum_size = Vector2(0, 240)

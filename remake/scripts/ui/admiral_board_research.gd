@@ -17,13 +17,16 @@ extends RefCounted
 ## or place in the queue, the price and time, or why it can't be bought
 ## yet. A card that can't be bought is dim (see-through, ignores clicks);
 ## a finished one is selected (green footer).
+## A row of filters and a search box sits above the columns (ResearchBoard:
+## class, can afford, queued, not done, a piece of a name or text): a card
+## that does not match is hidden, never rebuilt.
 ## This is a "static library": plain functions with no state of their
 ## own. As a part of AdmiralBoard it reads the board's fields directly.
 ##
 ## WHO USES IT: AdmiralBoard._set_tab() calls build() and
 ## AdmiralBoard._refresh() calls refresh() for the Research tab.
 ## AdmiralBoardMothership also uses tech_card() and refresh() for its
-## Flagship cards, and AdmiralBoardFleet uses progress_text().
+## Flagship cards.
 
 
 ## Build the Research tab's cards on board `b` (see HOW IT WORKS).
@@ -46,24 +49,31 @@ static func build(b: AdmiralBoard) -> void:
 		# A click builds (or queues) the module, if we may give orders.
 		c.pressed.connect(func() -> void:
 			if b._ok():
-				b.world.command.build_facility(b.team, fid)
+				b.world.orders.submit(Order.make(OrderKinds.MODULE, b.team, Rules.ADMIRAL_SEAT, true, {}, [], "id", fid))
 				b._refresh())
 		# The details line comes through Tech.facility_blurb(), which fills
-		# in this match's Fleet Command limit and hyperspace spool-up.
+		# in this match's hyperspace spool-up.
 		b._hover(c, "%s: %s" % [d["label"], Tech.facility_blurb(id)])
 		g.add_child(c)
 		b._cards["fac:" + id] = c
+	# Step 1b: one stat card for each ship class: what research has given it so far (StatCard).
+	b._content.add_child(UiKit.heading("Ship classes · what research has given each one so far"))
+	StatCard.build_row(b)
 	# Step 2: the research columns side by side: 8 columns share the width
 	# after their 7 gaps of 6 pixels.
 	b._content.add_child(UiKit.heading("Research · one at a time, 3 can be queued · each column needs its module"))
+	# The filters and the search box sit above the columns (ResearchBoard).
+	ResearchBoard.build_row(b)
 	var row := UiKit.hbox(6)
 	b._content.add_child(row)
 	var cw := floorf((b._inner_w() - 7.0 * 6.0) / 8.0)
 	for col: String in Tech.COLUMNS:
-		# The column's name, then its "Needs the ..." line.
+		# The column's name, then its "Needs the ..." line. The column is remembered as "col:<column>" so the filters can
+		# hide it whole when none of its cards show.
 		var cv := UiKit.vbox(4)
 		cv.custom_minimum_size = Vector2(cw, 0)
 		row.add_child(cv)
+		b._cards["col:" + col] = cv
 		var h := UiKit.label(String(Tech.COLUMN_LABEL[col]), 14, Palette.ICE)
 		cv.add_child(h)
 		var need := UiKit.label("", 11, Palette.MIST, true)
@@ -92,16 +102,46 @@ static func tech_card(b: AdmiralBoard, id: String, w: float) -> CardButton:
 	c.foot.add_theme_font_size_override("font_size", 11)
 	c.foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UiKit.pin_width(c.foot, w - 20.0)
+	# A bomber's research says on its card which bomber it unlocks.
+	for hull_id: String in TechEffects.hulls_unlocked_by(id):
+		if Ships.has_role(hull_id, "torpedo"):
+			c.sub.add_theme_font_size_override("font_size", 11)
+			UiKit.pin_width(c.sub, w - 20.0)
+			c.set_lines(String(d["label"]), "Unlocks the %s" % Ships.HULLS[hull_id]["label"], "")
 	# A click researches it, if we may give orders.
 	c.pressed.connect(func() -> void:
 		if b._ok():
-			b.world.command.research(b.team, tid)
+			b.world.orders.submit(Order.make(OrderKinds.RESEARCH, b.team, Rules.ADMIRAL_SEAT, true, {}, [], "id", tid))
 			b._refresh())
-	# Details line: "Name (cost, time in seconds): blurb". The blurb comes
-	# through Tech.blurb(), so a feature module may have replaced it.
-	b._hover(c, "%s (%d, %ds): %s" % [d["label"], int(d["cost"]), int(d["time"]), Tech.blurb(id)])
+	# Details line: "Name (cost, time in seconds): blurb · the before-and-after
+	# numbers". The blurb comes through Tech.blurb(), so a feature module may
+	# have replaced it; the numbers change as research is done, so the line is
+	# kept on the card (meta "tip") and read when the mouse arrives, and
+	# refresh() rewrites it when it differs.
+	c.set_meta("tip", _tip(b._ts(), id))
+	c.mouse_entered.connect(func() -> void: b._detail.text = str(c.get_meta("tip")))
 	b._cards["tech:" + id] = c
 	return c
+
+
+## The details line of research `id` for team `ts`: "Name (cost, time): blurb", then "Done" and TechEffects.lines, joined
+## with " · ". An unlock the blurb says is not said again; a hull not in Ships.ORDER is said to be bought in the hangar.
+static func _tip(ts: TeamState, id: String) -> String:
+	var d: Dictionary = Tech.TECHS[id]
+	var blurb: String = Tech.blurb(id)
+	var parts: Array[String] = []
+	if ts.done.has(id):
+		parts.append("Done")
+	var said := blurb.contains("Unlocks the ")
+	for l: String in TechEffects.lines(ts, id):
+		if not (said and l.begins_with(str(TechEffects.ROWS["unlock_ship"]["label"]))):
+			parts.append(l)
+	for hull_id: String in TechEffects.hulls_unlocked_by(id):
+		if not Ships.ORDER.has(hull_id):
+			parts.append("Pilots buy it in the hangar")
+			break
+	var line := "%s (%d, %ds): %s" % [d["label"], int(d["cost"]), int(d["time"]), blurb]
+	return line if parts.is_empty() else "%s · %s" % [line, " · ".join(parts)]
 
 
 ## Update every research-type card on board `b`: module cards ("fac:"),
@@ -116,8 +156,13 @@ static func refresh(b: AdmiralBoard) -> void:
 			_refresh_facility(ts, key.substr(4), node)
 		elif key.begins_with("tech:"):
 			_refresh_tech(ts, key.substr(5), node)
+			_refresh_tip(b, ts, key.substr(5), node)
+		elif key.begins_with("class:"):
+			(node as StatCard).refresh(ts)
 		elif key.begins_with("colneed:"):
 			_refresh_column_need(ts, key.substr(8), node)
+	# Then the filters decide which research cards show (only a card whose answer changed is touched).
+	ResearchBoard.apply(b)
 
 
 ## One module card `c` for facility `id`: "Built" (selected), its progress
@@ -134,6 +179,8 @@ static func _refresh_facility(ts: TeamState, id: String, c: CardButton) -> void:
 		sel = true
 	elif ts.is_building(id):
 		foot = progress_text(ts.building, id)
+		if foot == "":
+			foot = _list_text(ts, Production.MODULE, id)
 	else:
 		# Step 2: a "blocker" is the reason it can't be built yet ("" = none).
 		var b := ts.facility_blocker(id)
@@ -168,6 +215,8 @@ static func _refresh_tech(ts: TeamState, id: String, c: CardButton) -> void:
 		sel = true
 	elif ts.is_researching(id):
 		foot = progress_text(ts.research, id)
+		if foot == "":
+			foot = _list_text(ts, Production.RESEARCH, id)
 	else:
 		var b := ts.tech_blocker(id)
 		foot = "%d · %ds" % [int(d["cost"]), int(d["time"])]
@@ -187,12 +236,25 @@ static func _refresh_tech(ts: TeamState, id: String, c: CardButton) -> void:
 	c.set_state(dim, sel, 0.5)
 
 
+## Keep card `c`'s details line (meta "tip") right for research `id`: rewrite it only when the line differs, and put it on the
+## board's details line at once when the mouse is over the card now.
+static func _refresh_tip(b: AdmiralBoard, ts: TeamState, id: String, c: CardButton) -> void:
+	var tip := _tip(ts, id)
+	if str(c.get_meta("tip", "")) == tip:
+		return
+	c.set_meta("tip", tip)
+	if c._hover:
+		UiKit.set_text(b._detail, tip)
+
+
 ## Column `col`'s "Needs the ..." line `l`: first the Research Module
 ## (every column needs it), then the column's own module (for the Flagship
 ## column that is the Research Module itself). Hidden once both are built.
 static func _refresh_column_need(ts: TeamState, col: String, l: Label) -> void:
 	var fac := Tech.column_facility(col)
-	if not ts.facilities.has("research"):
+	if UnlockAll.is_unlocked(ts):
+		l.text = ""
+	elif not ts.facilities.has("research"):
 		l.text = "Needs the Research Module"
 	elif not ts.facilities.has(fac):
 		l.text = "Needs the %s" % Tech.FACILITIES[fac]["label"]
@@ -201,11 +263,23 @@ static func _refresh_column_need(ts: TeamState, col: String, l: Label) -> void:
 	l.visible = l.text != ""
 
 
+## The footer for a module or a research that waits or is on hold in the team's build
+## list (`kind` is Production.MODULE or Production.RESEARCH): its state, such as
+## "Waiting: ore (needs 120)" or "On hold". "" if it is not in the list.
+static func _list_text(ts: TeamState, kind: String, id: String) -> String:
+	for it: Dictionary in ts.production.items:
+		if it["kind"] == kind and it["what"] == id:
+			var text := ts.production.state_text(it)
+			return text.substr(0, 1).to_upper() + text.substr(1)
+	return ""
+
+
 ## The footer for something in a queue. `queue` is TeamState.building or
 ## TeamState.research: a list of {id, left, total} entries (seconds left
-## and seconds in all), the one being worked on first. The first entry
-## gets "In progress 45% (12s)"; the ones behind it get "Queued #2",
-## "Queued #3", ... Returns "" if `id` isn't in the queue.
+## and seconds in all), one entry: the item being worked on. The entry
+## gets "In progress 45% (12s)". Waiting items show their state from
+## _list_text, so the "Queued #n" branch below is dead. Returns "" if `id`
+## isn't in the queue.
 static func progress_text(queue: Array, id: String) -> String:
 	for i in queue.size():
 		var e: Dictionary = queue[i]

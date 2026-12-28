@@ -3,7 +3,7 @@ extends RefCounted
 ## AI pilots in open space, keeps them in the fight, and says who is still
 ## alive.
 ##
-## HOW IT WORKS: the arena is open space on the north-south connector, the
+## HOW IT WORKS: the arena is open space in the middle of the mid lane, the
 ## same distance from both motherships (CENTER). squad() makes one AI pilot
 ## per hull, launches the ships and lines them up in a column 300 world
 ## units apart, 1,000 units to one side of CENTER, all facing the middle.
@@ -21,14 +21,14 @@ extends RefCounted
 ## their skill, hold_point and launched_at, and calls their
 ## _reset_after_launch() (see pilot_ai.gd).
 
-## The middle of the arena (world units): open space on the north-south
-## connector, the same distance from both motherships (not on a resource
-## node: its ore rocks block beams and sight).
+## The middle of the arena (world units): open space on the mid lane's
+## centre line at the middle of the map, the same distance from both
+## motherships (not on a resource node: its ore rocks block beams and sight).
 ## Playtest: it used to sit in Aurelian's base clearing. Damaged Aurelian
 ## ships flew back and docked there within seconds (counted as out), and
 ## Cinder ships that drifted west met Aurelian's mothership guns, so two
 ## identical squads finished 11-2 for Cinder.
-const CENTER := Vector2(20000, 8600)
+static var CENTER := Vector2(MapLayout.CX, MapLayout.CY - 1400.0)
 ## How far from CENTER each squad starts (world units).
 const START_GAP := 1000.0
 ## How far from CENTER each pilot holds its spot (world units).

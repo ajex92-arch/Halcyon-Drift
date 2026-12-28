@@ -10,8 +10,11 @@ extends RefCounted
 ##   - on_unit_killed() (every Events.unit_killed): a monster death is
 ##     counted (v1); a minion finished off by an enemy pilot is credited to
 ##     the size class of the ship that fired; a pilot ship death is sorted
-##     by cause (v1: pilot, minion, turret, mothership, derelict, rock ...)
-##     and studied. The kill event comes before the dead ship is removed,
+##     by cause (pilot, minion, crew, turret, mothership, derelict, rock ...)
+##     and studied. The Admiral (role "admiral") is not a pilot: their death
+##     is counted in admiral_deaths and in none of the pilots' death numbers
+##     (a pilot who killed them still has that kill and those helpers).
+##     The kill event comes before the dead ship is removed,
 ##     so its damage log is still there: Economy.contributors(victim, 15 s,
 ##     10%) lists the pilots who did at least 10% of its damage in the last
 ##     15 s, exactly as the game pays assists.
@@ -77,8 +80,12 @@ var time_part: TimePart
 
 ## Ship deaths by what killed them ("pilot", "minion", "turret", ...).
 var deaths_by := {}
-## How many pilot ships died in total.
+## deaths_by's "minion" deaths split by the minion's type.
+var minion_deaths_by_type := {"fighter": 0, "bomber": 0, "corvette": 0, "minion_unknown": 0}
+## How many pilot ships died in total (the Admiral's are not among them).
 var ship_deaths := 0
+## How many times the Admiral's ship died.
+var admiral_deaths := 0
 ## Match time (seconds) of the first pilot killed by a pilot; -1 = none.
 var first_blood := -1.0
 ## Match time (seconds) of the first ship destroyed by anything; -1 = none.
@@ -146,6 +153,19 @@ func _bump(d: Dictionary, p: PilotProfile) -> void:
 	d[p] = int(d.get(p, 0)) + 1
 
 
+## The pilot profile that dealt the killing blow `d`, or null: a bought ship's crew is not a pilot, so its blow gives null.
+static func pilot_of(d: DamageInfo) -> PilotProfile:
+	var p := d.source_profile as PilotProfile
+	if p != null and p.is_crew:
+		return null
+	return p
+
+
+## True when blow `d` is an enemy pilot's kill of ship `s` (a pilot's blow on the other team, and the victim is not a bought ship's crew).
+static func is_pilot_kill(s: Ship, d: DamageInfo) -> bool:
+	return pilot_of(d) != null and pilot_of(d).team != s.team and not (s.profile != null and s.profile.is_crew)
+
+
 ## A unit died (Events.unit_killed): `u` is the unit, `d` the killing blow.
 ## See HOW IT WORKS.
 func on_unit_killed(world: World, u: Unit, d: DamageInfo) -> void:
@@ -155,31 +175,40 @@ func on_unit_killed(world: World, u: Unit, d: DamageInfo) -> void:
 		return
 	# A minion finished off by an enemy pilot: a last hit for that ship size.
 	if u.kind == Unit.K_MINION:
-		var mk := d.source_profile as PilotProfile
+		var mk := pilot_of(d)
 		if mk != null and mk.team != u.team:
 			_add_size("minions", d.source_size)
 		return
-	if u.kind == Unit.K_SHIP:
+	if u.kind == Unit.K_SHIP and not ((u as Ship).profile != null and (u as Ship).profile.is_crew):
 		_ship_died(world, u as Ship, d)
 
 
 ## A pilot ship `s` died from blow `d` (see HOW IT WORKS).
 func _ship_died(world: World, s: Ship, d: DamageInfo) -> void:
 	var now := world.time
-	# Step 1 (v1): count it, note the first death, sort it by cause.
-	ship_deaths += 1
+	# Step 1 (v1): count it, note the first death, sort it by cause. The Admiral's death goes to admiral_deaths only.
+	var admiral := s.profile != null and s.profile.role == "admiral"
 	if first_death < 0.0:
 		first_death = now
 	var cause := _cause(d)
 	if cause == "pilot" and first_blood < 0.0:
 		first_blood = now
-	deaths_by[cause] = int(deaths_by.get(cause, 0)) + 1
-	if now >= LATE30_T:
-		deaths_late += 1
-		if cause == "pilot":
-			pilot_deaths_late += 1
+	if admiral:
+		admiral_deaths += 1
+	else:
+		ship_deaths += 1
+		deaths_by[cause] = int(deaths_by.get(cause, 0)) + 1
+		if d.source_is_minion and d.kind != Rules.W_COLLISION and pilot_of(d) == null:
+			var mt := "minion_unknown"
+			if d.source != null and is_instance_valid(d.source) and d.source is Minion:
+				mt = (d.source as Minion).mtype
+			minion_deaths_by_type[mt] = int(minion_deaths_by_type.get(mt, 0)) + 1
+		if now >= LATE30_T:
+			deaths_late += 1
+			if cause == "pilot":
+				pilot_deaths_late += 1
 	# Step 2: the 10% contributors (Economy's assist rule) and the helpers.
-	var killer := d.source_profile as PilotProfile
+	var killer := pilot_of(d)
 	var who := Economy.contributors(world, s, WINDOW, MIN_SHARE)
 	var enemy_pilots := 0
 	for p: PilotProfile in who:
@@ -190,7 +219,7 @@ func _ship_died(world: World, s: Ship, d: DamageInfo) -> void:
 				_add_size("assists", hs)
 				if hs == Rules.SIZE_SMALL:
 					_bump(small_a, p)
-	if enemy_pilots > 0:
+	if enemy_pilots > 0 and not admiral:
 		involved += 1
 	# Step 3: the victim's small-hull death (skill_rho_small).
 	if s.profile != null and s.size_class == Rules.SIZE_SMALL:
@@ -220,14 +249,20 @@ func _ship_died(world: World, s: Ship, d: DamageInfo) -> void:
 		asset_kills += 1
 
 
-## What killed a ship (v1 words): "pilot", "rock" (a crash), or the kind of
-## unit that fired: "minion", "turret", "mothership", "derelict",
-## "repair_bay", or "other".
+## What killed a ship: "pilot", "rock" (a crash), "crew" (a bought ship of the
+## Admiral), or the kind of unit that fired: "minion", "turret", "mothership",
+## "derelict", "repair_bay", or "other" (a wingman is still there). A minion's
+## and a bought ship's blow are named even when the shooter is already gone.
 func _cause(d: DamageInfo) -> String:
-	if d.source_profile != null:
+	if pilot_of(d) != null:
 		return "pilot"
 	if d.kind == Rules.W_COLLISION:
 		return "rock"
+	if d.source_is_minion:
+		return "minion"
+	var by := d.source_profile as PilotProfile
+	if by != null and by.is_crew and by.slot < Crew.WING_SLOT_FIRST:
+		return "crew"
 	if d.source != null and is_instance_valid(d.source):
 		match (d.source as Unit).kind:
 			Unit.K_MINION: return "minion"
@@ -297,6 +332,14 @@ func _low_kp(world: World, pilots: Array) -> float:
 	return (float(low[0]) + float(low[1])) * 0.5
 
 
+## Each minion type's deaths (minion_deaths_by_type) as a share of all pilot ship deaths.
+func _type_shares() -> Dictionary:
+	var out := {}
+	for t: String in minion_deaths_by_type:
+		out[t] = snappedf(float(minion_deaths_by_type[t]) / maxf(1.0, float(ship_deaths)), 0.001)
+	return out
+
+
 ## Everything this part measured, for FUN_JSON. `pilots` = the AI pilots,
 ## `skills` = their PilotAI.skill (same order), `size_minutes` = minutes
 ## flown per size class index, `early_min` / `late_min` = minutes watched
@@ -325,7 +368,10 @@ func results(world: World, pilots: Array, skills: Array, size_minutes: Array, ea
 		ramp = float(pk_l) / float(pk_e)
 	return {
 		"ship_deaths": ship_deaths,
+		"admiral_deaths": admiral_deaths,
 		"deaths_by": deaths_by,
+		"minion_deaths_by_type": minion_deaths_by_type,
+		"minion_death_share_by_type": _type_shares(),
 		"pilot_kill_share": snappedf(float(int(deaths_by.get("pilot", 0))) / maxf(1.0, float(ship_deaths)), 0.001),
 		"first_death_min": snappedf(first_death / 60.0, 0.01) if first_death >= 0.0 else -1.0,
 		"first_blood_min": snappedf(first_blood / 60.0, 0.01) if first_blood >= 0.0 else -1.0,

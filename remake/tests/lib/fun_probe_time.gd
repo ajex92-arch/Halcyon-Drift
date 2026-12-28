@@ -97,7 +97,8 @@ func sample_pilots(world: World) -> void:
 	var now := world.time
 	var late := now >= LATE_T
 	for p: PilotProfile in world.profiles:
-		if p.is_human:
+		# (The human and the computer admiral's seat are not AI pilots.)
+		if not p.is_ai_pilot():
 			continue
 		# Step 1: did this pilot deal damage since the last sample?
 		var dmg: float = p.damage_done
@@ -178,9 +179,9 @@ func _enemy_near(world: World, s: Ship, r: float) -> bool:
 
 
 ## Pilot `p` just died at time `t` (seconds): start its return-to-action
-## stopwatch. Human pilots are not watched.
+## stopwatch. Human pilots and the admiral's seat are not watched.
 func note_death(p: PilotProfile, t: float) -> void:
-	if p == null or p.is_human:
+	if p == null or not p.is_ai_pilot():
 		return
 	if not _pending.has(p):
 		_pending[p] = []
@@ -211,7 +212,7 @@ func sample_strain(world: World) -> void:
 
 
 ## How evenly the hulls were flown (v1): the Shannon entropy of the
-## hull-minutes divided by the most it could be with every hull type flown
+## hull-minutes divided by the most it could be with every listed hull type (Ships.ORDER; a hull outside that list can push it above 1) flown
 ## equally (0 = everyone in one hull, 1 = perfectly varied). (Entropy is a
 ## measure of how evenly something is spread out.)
 func hull_variety() -> float:
@@ -223,7 +224,7 @@ func hull_variety() -> float:
 		var q := float(hull_minutes[k]) / maxf(1.0, total)
 		if q > 0.0:
 			entropy -= q * log(q)
-	return entropy / log(float(Ships.HULLS.size()))
+	return entropy / log(float(Ships.ORDER.size()))
 
 
 ## How many stopwatches are still running: [all, deaths after 30:00].

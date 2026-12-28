@@ -139,8 +139,7 @@ func _sample_v2(world: World, ships: Array) -> void:
 		best = maxi(best, group.size())
 		if w >= 0:
 			for s: Ship in group:
-				if s.profile != null:
-					present[w][s.profile] = true
+				_note_present(w, s)
 	# Step 3: the biggest fight of this sample, and the fight count.
 	if best > 0:
 		(sizes[part] as Array).append(best)
@@ -149,6 +148,12 @@ func _sample_v2(world: World, ships: Array) -> void:
 		if now - _last_fight2_t > SAME_FIGHT:
 			fight2_count += 1
 		_last_fight2_t = now
+
+
+## Note that ship `s` was in a fight in late window `w` (see HOW IT WORKS).
+func _note_present(w: int, s: Ship) -> void:
+	if s.profile != null and s.profile.is_ai_pilot():
+		present[w][s.profile] = true
 
 
 ## Single-linkage clusters of `ships`: ships 2,500 or closer are linked,

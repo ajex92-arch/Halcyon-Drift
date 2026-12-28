@@ -28,6 +28,13 @@ extends Node
 ## number N (its position, speed, nose, route, escape and timers), to see
 ## what the brain does there.
 ##
+## --st-hull=ID replays the jungle entrances instead of the places of SPOTS: one pilot of hull ID
+## (for example bomber_heavy) on the lane point of each jungle entrance of the built map (both
+## halves; the openings of the edge fields are left out), holding the entrance's inside point as
+## its goal. Two entrances whose lane points lie within 45 units go in different waves
+## (--st-wave=0 or 1) so no two ships overlap. One "ENTRANCE" line names each row (its number is
+## the SPOT number); the SPOT and SPOTS_SUMMARY lines read as ever.
+##
 ## Pictures (a windowed run): with --st-mode=shots the trace harness
 ## (tests/stuck_trace2.gd) is added too; it follows the pilot called "spotN"
 ## (--st-who=spotN) and saves a picture at each time of --st-times=T1,T2,...
@@ -169,6 +176,8 @@ var trace_spot := -1
 ## contact, "near": ticks within NEAR_DIST of the start, "esc": ticks with an
 ## escape on, "exit": game time it first got EXIT_DIST away (-1 = not yet)}.
 var recs: Array = []
+## The hull of --st-hull ("" = replay the places of SPOTS, as ever).
+var st_hull := ""
 
 
 ## main.gd calls this once, right after the World is built. Stop the minion
@@ -178,10 +187,16 @@ func setup(w: World) -> void:
 	secs = float(Game.opt("secs", 100.0))
 	wave = int(str(Game.opt("st-wave", "0")))
 	trace_spot = int(str(Game.opt("st-trace", "-1")))
+	st_hull = str(Game.opt("st-hull", ""))
+	if st_hull == "true":
+		st_hull = ""
 	world.minion_director.next_wave = INF
 	var n := 0
-	for i in SPOTS.size():
-		var row: Array = SPOTS[i]
+	var rows: Array = SPOTS
+	if st_hull != "":
+		rows = _entrance_rows(st_hull)
+	for i in rows.size():
+		var row: Array = rows[i]
 		if int(row[0]) != wave:
 			continue
 		var p := PilotProfile.new("spot%d" % i, int(row[1]), n % Rules.PILOTS_PER_TEAM, false)
@@ -210,6 +225,32 @@ func setup(w: World) -> void:
 		var shots := TRACE.new()
 		add_child(shots)
 		shots.call("setup", w)
+
+
+## The rows of the jungle entrances for --st-hull, in the form of SPOTS: [wave, team, hull id, lane x, lane y,
+## inside x, inside y], one for each jungle entrance of the built map (both halves; the edge fields' openings
+## are left out), in the map's order. A pilot starts on the lane point and holds the inside point. An entrance
+## whose lane point is within 45 units of an earlier wave-0 row's goes in wave 1, so no two ships of a wave
+## overlap. One "ENTRANCE" line names each row.
+func _entrance_rows(hid: String) -> Array:
+	var rows: Array = []
+	var first: Array = []
+	for e: Dictionary in world.map.entrances:
+		if bool(e.get("edge_field", false)):
+			continue
+		var lane: Vector2 = e["lane"]
+		var inside: Vector2 = e["inside"]
+		var quad: String = e["quad"]
+		var team: int = Rules.HALCYON if (quad == "tl" or quad == "bl") else 1 - Rules.HALCYON
+		var w := 0
+		for q: Vector2 in first:
+			if q.distance_to(lane) < 45.0:
+				w = 1
+		if w == 0:
+			first.append(lane)
+		print("stuck_spots: ENTRANCE %d quad=%s team=%d lane=(%d,%d) inside=(%d,%d) wave=%d" % [rows.size(), quad, team, lane.x, lane.y, inside.x, inside.y, w])
+		rows.append([w, team, hid, lane.x, lane.y, inside.x, inside.y])
+	return rows
 
 
 ## Godot calls this every tick: keep the ships healthy and from shopping,

@@ -97,8 +97,8 @@ func install(w: World) -> void:
 		"id": "bounty", "label": "Bounty", "cost_fn": _price, "cooldown": COOLDOWN,
 		"needs_point": true, "radius": PICK_RADIUS, "color": GOLD,
 		"hint": "Click an enemy turret or repair bay you have seen: your pilots share the bounty when it is destroyed",
-		"tip": "10%% of the treasury (%d to %d credits) is paid now and put on an enemy turret or repair bay. Pilots who help destroy it share it. At most %d active; %d s each; unclaimed bounties refund half." % [int(MIN_BOUNTY), int(MAX_BOUNTY), MAX_ACTIVE, int(LIFETIME)],
-		"help": "Bounty (10%% of the treasury, %d to %d credits, every %d s): click an enemy turret or repair bay your team has seen. A gold diamond marks it for both teams. Your pilots who damage it or fly within %d units when it is destroyed share the money; AI pilots on that lane push it first. After %d s an unclaimed bounty refunds half. At most %d at a time." % [int(MIN_BOUNTY), int(MAX_BOUNTY), int(COOLDOWN), int(SPLIT_RANGE), int(LIFETIME), MAX_ACTIVE],
+		"tip": "10%% of team funds (%d to %d) is paid now and put on an enemy turret or repair bay. Pilots who help destroy it share it. At most %d active; %d s each; unclaimed bounties refund half." % [int(MIN_BOUNTY), int(MAX_BOUNTY), MAX_ACTIVE, int(LIFETIME)],
+		"help": "Bounty (10%% of team funds, %d to %d, every %d s): click an enemy turret or repair bay your team has seen. A gold diamond marks it for both teams. Your pilots who damage it or fly within %d units when it is destroyed share the money; AI pilots on that lane push it first. After %d s an unclaimed bounty refunds half. At most %d at a time." % [int(MIN_BOUNTY), int(MAX_BOUNTY), int(COOLDOWN), int(SPLIT_RANGE), int(LIFETIME), MAX_ACTIVE],
 		"blocker": _blocker, "run": _run, "tag": _tag,
 	})
 	world.push_weight_hooks.append(_push_weight)
@@ -195,7 +195,7 @@ func post_bounty(team: int, target: Unit, amount: float) -> String:
 	if has_bounty(target):
 		return "That target already has a bounty"
 	if not world.teams[team].spend(amount):
-		return "Not enough in the team treasury"
+		return "Not enough team funds"
 	_post(team, target, amount)
 	return ""
 
@@ -295,7 +295,7 @@ func _tick(dt: float) -> void:
 func _ai_think(team: int) -> void:
 	var ai: AdmiralAI = world.admiral_ai[team]
 	_ai_t[team] = float(_ai_t[team]) - 1.0
-	if not AdmiralWeak.ai_acts(world, team) or float(_ai_t[team]) > 0.0:
+	if not AdmiralWeak.ai_acts_solo(world, team) or float(_ai_t[team]) > 0.0:
 		return
 	var ts := world.teams[team]
 	if ts.treasury < AI_MIN_TREASURY or active_count(team) >= MAX_ACTIVE or CommandOrders.ready_in(world, "bounty", team) > 0.0:
@@ -349,7 +349,9 @@ func _divert() -> void:
 			diverted[p] = true
 			Game.count_usage("bounty_diverts")
 		brain.hold_point = want[p]
+		# A jungler helping a lane too: it then keeps the hold point as a lane pilot does.
 		if brain.state == "jungle":
+			brain.goals.set_helping(false)
 			brain.state = "lane"
 	# Step 3: release the others.
 	for p in diverted.keys():

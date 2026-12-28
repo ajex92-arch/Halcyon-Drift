@@ -11,21 +11,40 @@ extends RefCounted
 ## mirror copies.
 ##   1. Camps: every camp in MapLayout.CAMPS is written into the map twice
 ##      (as authored, and mirrored into tr or br), and fill rocks must stay
-##      MapLayout.CAMP_CLEAR_RADIUS away from both.
+##      MapLayout.CAMP_CLEAR_RADIUS away from both. The camps on the centre
+##      line (MapLayout.CAMPS_CENTRE) are written once: they belong to both
+##      halves.
 ##   2. Entrances: for every entrance in MapLayout.ENTRANCES, we find the
 ##      corridor it opens from, note a gate for the lane wall step
 ##      (MapBuilder.gates), write the entrance into the map twice, and add
 ##      a short path from just inside the corridor to the jungle side.
 ##   3. Winding paths: in each of Aurelian's quarters we join up all the
-##      entrance and camp points with the shortest set of straight links
-##      that connects them all (a "minimum spanning tree"), plus the one
-##      shortest extra link, so there is a loop to run around. Each link
-##      gets a random bend in the middle (this uses random numbers).
-## Every path is added together with its mirror copy (_add_path()).
+##      entrance and camp points (the quarter's centre camp too) with the
+##      shortest set of straight links that connects them all (a "minimum
+##      spanning tree"), plus the one shortest extra link, so there is a
+##      loop to run around. Each link gets a random bend in the middle (this
+##      uses random numbers).
+##   4. Roads to the ore nodes: every ore node in the jungle (MapLayout.NODES
+##      with a "gate") gets a straight road from the inside point of its gate
+##      to its centre, which the mining drones follow. The road does not pass
+##      a camp: the nodes are not part of the winding paths of step 3.
+## This part runs only when the plan's "generate" list has "jungle" on (the standard
+## map); a plan that writes out its own rocks gets its camps and entrances from the
+## plan step (MapBuilderPlan) instead.
+## Every path is added together with its mirror copy (_add_path()). A path
+## that ends at a centre camp meets its mirror copy there, which is what
+## joins the jungle of Aurelian's half to the jungle of Vhorr's half: the
+## top jungle is one jungle, and so is the bottom one. A road to a shared
+## ore node on the centre line meets its mirror copy at the node in the same
+## way.
 ##
 ## WHO USES IT: only MapBuilder._run(), which makes one, calls run() once
 ## and throws it away. The paths it makes are used by the fill step (no
 ## rocks on paths) and the route step (route dots along paths).
+
+## How close (world units) to a lane's edge a winding path may bend before it
+## is bent the other way round (_bend_point()).
+const WALL_SHY := 700.0
 
 ## The map builder this part works for. We use its random numbers (rng),
 ## its map (info) and its lists (corridors, keep_out, gates).
@@ -52,10 +71,15 @@ func run() -> void:
 	for cd: Dictionary in camp_list:
 		var p: Vector2 = cd["pos"]
 		mb.info.camps.append({"id": cd["id"], "type": cd["type"], "pos": p, "quad": cd["quad"]})
-		var mq: String = "tr" if cd["quad"] == "tl" else "br"
-		mb.info.camps.append({"id": mq + str(cd["id"]).substr(2), "type": cd["type"], "pos": MapLayout.mirror(p), "quad": mq})
+		var mq: String = MapLayout.partner_quad(cd["quad"])
+		mb.info.camps.append({"id": mq + str(cd["id"]).substr(2), "type": cd["type"], "pos": MapLayout.partner(p), "quad": mq})
 		mb.keep_out.append({"c": p, "r": MapLayout.CAMP_CLEAR_RADIUS})
-		mb.keep_out.append({"c": MapLayout.mirror(p), "r": MapLayout.CAMP_CLEAR_RADIUS})
+		mb.keep_out.append({"c": MapLayout.partner(p), "r": MapLayout.CAMP_CLEAR_RADIUS})
+	# The camps on the centre line: once each, since a mirror copy would stand
+	# on the camp itself.
+	for cd: Dictionary in MapLayout.CAMPS_CENTRE:
+		mb.info.camps.append({"id": cd["id"], "type": cd["type"], "pos": cd["pos"], "quad": cd["quad"]})
+		mb.keep_out.append({"c": cd["pos"], "r": MapLayout.CAMP_CLEAR_RADIUS})
 	# Step 2: entrances and gates. `by_quad` collects the jungle-side point
 	# of every entrance, per quarter, for step 3.
 	var by_quad := {"tl": [], "bl": []}
@@ -72,10 +96,10 @@ func run() -> void:
 		mb.gates.append({"corridor": corr["id"], "s": float(proj["s"]), "dir": dir, "edge": edge})
 		# The entrance as authored (t = 0) and mirrored (t = 1).
 		for t in 2:
-			var ent := {"quad": e["quad"] if t == 0 else ("tr" if e["quad"] == "tl" else "br"),
-				"lane": lane_pt if t == 0 else MapLayout.mirror(lane_pt),
-				"inside": inside if t == 0 else MapLayout.mirror(inside),
-				"edge": edge if t == 0 else MapLayout.mirror(edge)}
+			var ent := {"quad": e["quad"] if t == 0 else MapLayout.partner_quad(e["quad"]),
+				"lane": lane_pt if t == 0 else MapLayout.partner(lane_pt),
+				"inside": inside if t == 0 else MapLayout.partner(inside),
+				"edge": edge if t == 0 else MapLayout.partner(edge)}
 			mb.info.entrances.append(ent)
 		(by_quad[e["quad"]] as Array).append(inside)
 		# The short path through the gate: from 40 units inside the corridor
@@ -89,16 +113,53 @@ func run() -> void:
 		for cd: Dictionary in camp_list:
 			if cd["quad"] == q:
 				pts.append(cd["pos"])
+		# The centre camp of this half of the jungle (quad "tc" belongs with
+		# "tl", "bc" with "bl"), last, so the order of the others is unchanged.
+		for cd: Dictionary in MapLayout.CAMPS_CENTRE:
+			if (cd["quad"] == "tc") == (q == "tl"):
+				pts.append(cd["pos"])
 		var edges := _mst(pts)
 		edges.append_array(_extra_edges(pts, edges, 1))
 		# Each link a-b becomes a 3-point path whose middle point is pushed
 		# sideways by a random amount: up to 15% of the link's length to
-		# either side (one random number per link).
+		# either side (one random number per link), unless that would bring
+		# the path close to a lane wall (see _bend_point()).
 		for e2: Array in edges:
 			var a: Vector2 = pts[e2[0]]
 			var b: Vector2 = pts[e2[1]]
-			var mid := (a + b) * 0.5 + (b - a).orthogonal().normalized() * (b - a).length() * (mb.rng.next() - 0.5) * 0.3
+			var mid := _bend_point(a, b, (mb.rng.next() - 0.5) * 0.3)
 			_add_path(PackedVector2Array([a, mid, b]))
+	# Step 4: the road to every ore node in the jungle: from the inside point
+	# of its gate to its centre, in a straight line (a middle point on the line
+	# makes the route step put dots along it).
+	for nd: Dictionary in MapLayout.NODES:
+		if nd.has("gate"):
+			var from: Vector2 = MapLayout.ENTRANCES[int(nd["gate"])]["inside"]
+			var to: Vector2 = nd["pos"]
+			_add_path(PackedVector2Array([from, (from + to) * 0.5, to]))
+
+
+## The middle point of the winding path from `a` to `b`: the middle of the
+## link pushed sideways by `k` times its length (`k` is the random amount).
+## A path whose middle would come within WALL_SHY of a lane's edge bends the
+## other way round instead, away from the wall, so no jungle path runs into the
+## wall rocks.
+func _bend_point(a: Vector2, b: Vector2, k: float) -> Vector2:
+	var side := (b - a).orthogonal().normalized() * (b - a).length()
+	var mid := (a + b) * 0.5 + side * k
+	if _lane_gap(mid) < WALL_SHY:
+		var other := (a + b) * 0.5 - side * k
+		if _lane_gap(other) > _lane_gap(mid):
+			mid = other
+	return mid
+
+
+## How far (world units) point `p` is from the edge of the nearest lane.
+func _lane_gap(p: Vector2) -> float:
+	var best := INF
+	for c: Dictionary in mb.corridors:
+		best = minf(best, Util.dist_to_polyline(p, c["pts"]) - float(c["half"]))
+	return best
 
 
 ## Add a jungle path to the map, followed by its mirror copy on Vhorr's
@@ -107,7 +168,7 @@ func _add_path(pl: PackedVector2Array) -> void:
 	mb.info.jungle_paths.append(pl)
 	var m := PackedVector2Array()
 	for p in pl:
-		m.append(MapLayout.mirror(p))
+		m.append(MapLayout.partner(p))
 	mb.info.jungle_paths.append(m)
 
 

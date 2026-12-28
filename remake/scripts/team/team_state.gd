@@ -5,7 +5,7 @@ extends RefCounted
 ## money (the treasury), its tech tree (facilities and research) and the
 ## upgrades research has given, who sits in the admiral's seat, the rally
 ## waypoint (and whether a human placed it), when each lane's first minion
-## wave got to its Crossing (the AI opening), the late-game siege and the
+## wave got to its anchor (the AI opening), the late-game siege and the
 ## "defend the base!" call, respawn strain, the mining-drone build line, and
 ## a few numbers for the end screen. DESIGN.md A7, A12, A13.
 ##
@@ -17,19 +17,22 @@ extends RefCounted
 ##   2. count down respawn strain (TeamStrain);
 ##   3. stop there if our mothership is destroyed. Otherwise add the
 ##      mothership's own income to the treasury
-##      (Rules.MOTHERSHIP_SKIM, 3 credits per second), move the facility
-##      and research queues on (TeamTech), and build mining drones
+##      (Rules.MOTHERSHIP_SKIM, 3 credits per second), run the build list
+##      (Production: it starts what can be paid and finishes ships), move the
+##      facility and research queues on (TeamTech), and build mining drones
 ##      (TeamDrones).
 ## The variables all live here, because many files read and write them
 ## directly (ts.treasury, ts.siege_lane, ts.turret_armor ...). The real
 ## work is done by "part" objects, one per job, that each keep a link back
 ## to this notebook:
-##   TeamTech     the tech tree: what may be queued, paying, progress, and
+##   TeamTech     the tech tree: what may be queued, progress, and
 ##                turning finished research into upgrades
 ##   TeamSiege    where our big ships gather and attack during a siege
 ##   TeamDefense  the "all pilots defend the mothership!" call
 ##   TeamStrain   respawn strain (too many respawns in a short time)
 ##   TeamDrones   the mining-drone build line and where drones died
+##   Production   the build list: ships, research, modules and drones, paid
+##                when they start (scripts/rts/production.gd)
 ## A function below that only calls a part says so ("the real code is
 ## ..."); it stays here so other files can keep calling it on TeamState.
 ##
@@ -54,10 +57,17 @@ var world: World = null
 ## (1,500). Mining, the mothership's income and destroyed enemy turrets and
 ## repair bays add to it (through earn()); the admiral spends it.
 var treasury := Rules.START_TREASURY
+## All the credits the admiral has spent so far this match (every successful
+## spend() adds to it; refunds do not take from it). Tests read it to say how
+## much the admiral spent in a stretch of time.
+var spent := 0.0
 ## What every payment into the treasury (earn()) is multiplied by: 1.0 normally.
 ## WorldSetup gives the enemy team of a single human the multiplier of the chosen
 ## difficulty (Difficulty.team_income_mult()).
 var income_mult := 1.0
+## The difficulty level the enemy team's multiplier came from ("" for the human's team and in a
+## match with no human seat). Easy, Medium and Hard share 1.0, so the screens read the level here.
+var difficulty_level := ""
 ## Feature hook (fork economy_comebacks): when set, spend() calls it with
 ## the amount after every successful spend. Not set (the default) = no call.
 var spend_hook := Callable()
@@ -77,13 +87,13 @@ var admiral_docked := true
 var facilities := {}
 ## Research we have finished: tech id -> true.
 var done := {}
-## Facilities queued to be built, in order: 2 at most, and only the first
-## one makes progress. Each entry is {"id", "left" (seconds still to go),
-## "total" (seconds it takes in all)}.
+## The facility being built, at most one (the module dock builds one at a time).
+## The ones waiting behind it are in the build list (`production`). Each entry
+## is {"id", "left" (seconds still to go), "total" (seconds it takes in all)}.
 var building: Array = []
-## Research queued, in order: 3 at most, and only the first one makes
-## progress (and only while we own the Research Module). Each entry looks
-## like the ones in `building`.
+## The research being done, at most one (and it makes progress only while we own
+## the Research Module). The ones waiting behind it are in the build list
+## (`production`). Each entry looks like the ones in `building`.
 var research: Array = []
 
 # --- upgrades from research (TeamTech.apply_effect adds to these) ---------------
@@ -94,9 +104,14 @@ var research: Array = []
 var drive := {"small": 0, "medium": 0, "large": 0, "capital": 0}
 ## Armor upgrades researched per ship tier -> how many (armor_level()).
 var armor := {"small": 0, "medium": 0, "large": 0, "capital": 0}
-## Extra damage for our ships' torpedo guns, as a fraction (Improved Bombs
-## research; Ship reads it).
-var torp_dmg := 0.0
+## Extra points a tick for the Bomber's tightness score (Steady Sights research:
+## 1 makes the +2 a tick into +3, so the fan is tight in 2 s instead of 3 s).
+## RunFan.tick() reads it every tick.
+var fan_gain := 0
+## Extra hit points for our torpedoes, as a fraction: 0.5 = they take half
+## again as much to shoot down (Armoured Torpedoes research). Ship hands it to
+## its torpedo gun every tick.
+var torp_hp_bonus := 0.0
 ## True = a Scout's ping also stalls nearby enemy engines (ShipAbilities).
 var scout_emp := false
 ## True = the admiral may launch repair bays.
@@ -169,7 +184,7 @@ var waypoint_by_human := false
 # --- the AI opening (the real code is in PilotGoals) ----------------------------
 
 ## Per lane ("top", "mid", "bot"): the match time (seconds) at which our first
-## minion wave was first seen level with that lane's Crossing node. A lane is
+## minion wave was first seen level with that lane's anchor (our outer turret). A lane is
 ## missing from the dictionary until then. PilotGoals.opening_active() writes
 ## it, once per lane; it is a fact about the team and the lane, not about one
 ## pilot, so a pilot that was dead, docked or away when the wave got there
@@ -189,6 +204,10 @@ var siege_lane := ""
 ## lane, so the slow capital ships arrive together), then "assault" (close
 ## on the enemy mothership); "" = no siege.
 var siege_phase := ""
+## Who declared the siege that is on: "" none, "human" a siege the human Admiral declared, "deputy" a siege the deputy's
+## Admiral declared, "ai" a computer Admiral's on a team with no human Admiral. It means something only while `siege_lane`
+## is not "" (TeamDefense clears the lane and phase directly and leaves this alone; the next declaration overwrites it).
+var siege_by := ""
 ## Match time (seconds) when the current siege phase began. AdmiralSiege
 ## sets it and uses it to end a long gather or spot a stalled assault.
 var siege_t := 0.0
@@ -210,8 +229,10 @@ var strain_t := 0.0
 
 # --- mining drones (the real code is in TeamDrones) -----------------------------
 
-## Mining drones paid for and waiting to be built, in order. Each entry is
-## the ore node id the drone should work, or "" to let it choose each trip.
+## The mining drone being built, at most one (the drone bay builds one at a
+## time): the ore node id it should work, or "" to let it choose each trip. The
+## ones waiting behind it are in the build list (`production`); drones_queued()
+## counts both.
 var drone_queue: Array[String] = []
 ## Seconds until the drone at the front of the queue is finished.
 var drone_t := 0.0
@@ -220,6 +241,13 @@ var drone_t := 0.0
 var free_drone_t := 0.0
 ## How many of our mining drones have been destroyed this match.
 var drones_lost := 0
+## How many mining drones our Admiral has paid for this match (Production; a
+## cancelled one is taken off again). Only the test match's DRONES line reads this
+## and `drones_free` (tests/fun_probe.gd); no fingerprint and no recording holds them.
+var drones_paid := 0
+## How many mining drones the mothership has given free (TeamDrones). The
+## starting drones are in neither count.
+var drones_free := 0
 ## Where our drones died: ore node id -> [the match time (seconds) of each
 ## loss there]. Mining drones avoid nodes where drones keep dying
 ## (World.best_node_for_drone asks drone_danger()).
@@ -229,6 +257,12 @@ var drone_loss_log := {}
 
 ## All the ore our drones have brought home (1 ore is worth 1 credit).
 var ore_delivered := 0.0
+## All the ore our pilots, turrets and minions took from enemy drones they shot
+## down (1 ore is worth 1 credit).
+var ore_stolen := 0.0
+## The part of ore_stolen taken in the first 10 minutes of the match: the snowball
+## measure.
+var ore_stolen_10m := 0.0
 ## Enemy ships our pilots destroyed (a pilot of ours made the last hit).
 var kills := 0
 ## Enemy turrets our side destroyed.
@@ -254,6 +288,32 @@ var strain: TeamStrain
 ## The mining-drone part (team_drones.gd): the build line and the memory of
 ## where drones died.
 var drone_line: TeamDrones
+## The build list (production.gd): ships, research, modules and drones wait here for
+## ore, pay when they start and build on their own lines.
+var production: Production
+
+# --- what we know of the enemy mothership (see note_enemy_ms) -------------------
+
+## True while our computer players know the enemy mothership only from what the team saw (--no-ms-memory turns it
+## off: they then read it live).
+var ms_memory := true
+## Where we saw the enemy mothership last (read it through known_ems()).
+var ems_at := Vector2.ZERO
+## Its rotation then.
+var ems_rot := 0.0
+## Its hull then, as a fraction.
+var ems_hp := 1.0
+## The match time of that sight; -1 while we have never seen it.
+var ems_t := -1.0
+## True when we have looked at that place since and it was not there, until we see it again.
+var ems_lost := false
+## How old (match seconds) a sight of the enemy mothership must be before an empty place means "lost" (DRAFT). A
+## mothership moves at 80 a second and sight is kept in cells: one that steps out of sight leaves the place of the
+## last sight lit for a moment, and would else count as gone before anyone has flown there.
+const LOST_AFTER_S := 8.0
+## True while a computer Admiral's bought big ships take part in its assault on the enemy mothership
+## (--no-siege-fleet turns it off; AdmiralFleet and AdmiralSiege read it).
+var siege_fleet := true
 
 
 ## Set up team `t` in world `w`. We start owning Tech.START_FACILITIES (the
@@ -262,6 +322,10 @@ var drone_line: TeamDrones
 func _init(t: int, w: World) -> void:
 	team = t
 	world = w
+	var v: Variant = Game.opt("no-ms-memory")
+	ms_memory = v == null or str(v) == "false" or str(v) == "0"
+	var f_opt: Variant = Game.opt("no-siege-fleet")
+	siege_fleet = f_opt == null or str(f_opt) == "false" or str(f_opt) == "0"
 	# The facilities every team starts with.
 	for f: String in Tech.START_FACILITIES:
 		facilities[f] = true
@@ -272,6 +336,7 @@ func _init(t: int, w: World) -> void:
 	defense = TeamDefense.new(self)
 	strain = TeamStrain.new(self)
 	drone_line = TeamDrones.new(self)
+	production = Production.new(self)
 
 
 # --- money ----------------------------------------------------------------------
@@ -286,17 +351,22 @@ func earn(amount: float) -> void:
 
 
 ## Do we have `amount` credits? (A tiny 0.001 slack, so rounding never
-## blocks a purchase we can exactly afford.)
+## blocks a purchase we can exactly afford.) Always yes while the Admiral of
+## this team is unlocked (UnlockAll: the test option "Unlock everything").
 func can_afford(amount: float) -> bool:
-	return treasury >= amount - 0.001
+	return UnlockAll.is_unlocked(self) or treasury >= amount - 0.001
 
 
 ## Pay `amount` credits from the treasury. Returns false, and pays
-## nothing, if we can't afford it.
+## nothing, if we can't afford it. An unlocked Admiral (UnlockAll) pays
+## nothing: the order goes through and the treasury stays as it is.
 func spend(amount: float) -> bool:
+	if UnlockAll.is_unlocked(self):
+		return true
 	if not can_afford(amount):
 		return false
 	treasury -= amount
+	spent += amount
 	# Feature hook (fork economy_comebacks): a function f(amount) told about
 	# every spend. Not set (the default) = nothing happens.
 	if spend_hook.is_valid():
@@ -336,13 +406,13 @@ func tech_blocker(id: String) -> String:
 	return tech.tech_blocker(id)
 
 
-## Queue facility `id` and pay for it from the treasury. Returns "" or the
+## Queue facility `id` and put it in the build list. Returns "" or the
 ## reason it failed. The real code is TeamTech.queue_facility().
 func queue_facility(id: String) -> String:
 	return tech.queue_facility(id)
 
 
-## Queue research `id` and pay for it from the treasury. Returns "" or the
+## Queue research `id` and put it in the build list. Returns "" or the
 ## reason it failed. The real code is TeamTech.queue_research().
 func queue_research(id: String) -> String:
 	return tech.queue_research(id)
@@ -380,12 +450,64 @@ func apply_effect(effect: Dictionary) -> void:
 
 # --- siege and defend (forwarding to TeamSiege and TeamDefense) -----------------
 
-## Where the enemy mothership is now, measured along our copy of `lane`:
+## Where the enemy mothership is, as far as we know (known_ems()), measured along our copy of `lane`:
 ## {"s" (how far along the lane, in world units), "point" (the nearest
 ## point on the lane), "dist" (how far it is off the lane)}. The real code
 ## is TeamSiege.enemy_ms_on_lane().
 func enemy_ms_on_lane(lane: String) -> Dictionary:
 	return siege.enemy_ms_on_lane(lane)
+
+
+# --- the enemy mothership, as far as we know it ---------------------------------
+
+## Note what our team sees of the enemy mothership. While anything of ours sees it, we keep its place, turn and
+## hull. While none does, the place we know is in our sight and the last sight is LOST_AFTER_S old, it has gone from
+## there: ems_lost. Never seen in this match, the starting place in sight is enough at once.
+## WorldVisibility.refresh() calls this as its last line, the one place the game does.
+func note_enemy_ms() -> void:
+	var ms := world.mothership(Rules.enemy_of(team))
+	if ms == null or not ms.alive:
+		return
+	if ms.visible_to(team):
+		ems_at = ms.global_position
+		ems_rot = ms.rotation
+		ems_hp = ms.hull_frac()
+		ems_t = world.time
+		ems_lost = false
+	elif (ems_t < 0.0 or world.time - ems_t >= LOST_AFTER_S) and world.vision.is_visible(team, known_ems()["pos"] as Vector2):
+		ems_lost = true
+
+
+## The enemy mothership as our computer players know it: {"pos", "rot", "hp" (hull as a fraction), "lost"
+## (we have looked where it was and it was gone)}. Before the first sight it is at its starting place with a full
+## hull. With the memory off it is the live one, never lost.
+func known_ems() -> Dictionary:
+	var enemy := Rules.enemy_of(team)
+	if not ms_memory:
+		var ms := world.mothership(enemy)
+		return {"pos": ms.global_position, "rot": ms.rotation, "hp": ms.hull_frac(), "lost": false}
+	if ems_t < 0.0:
+		return {"pos": world.map.mothership_pos[enemy], "rot": float(world.map.mothership_facing[enemy]), "hp": 1.0, "lost": ems_lost}
+	return {"pos": ems_at, "rot": ems_rot, "hp": ems_hp, "lost": ems_lost}
+
+
+## How far point `p` is from the hull of the enemy mothership where we know it (negative inside): the hull's own
+## maths, its length and width read from the ship, on the place and turn of known_ems().
+func known_ems_hull_dist(p: Vector2) -> float:
+	var enemy := Rules.enemy_of(team)
+	var ms := world.mothership(enemy)
+	if not ms_memory:
+		return ms.hull_dist(p)
+	# (The fields are read straight, not through known_ems(): a pilot asks this for every minion it might farm.)
+	var seen := ems_t >= 0.0
+	var c: Vector2 = ems_at if seen else world.map.mothership_pos[enemy]
+	var f := Vector2.from_angle(ems_rot if seen else float(world.map.mothership_facing[enemy])) * ms.half_len
+	return p.distance_to(Util.closest_on_segment(p, c + f, c - f)) - ms.beam * 0.5
+
+
+## May a computer player of ours aim at mothership `u`: it is in our sight now (or the memory is off).
+func ms_in_sight(u: Unit) -> bool:
+	return not ms_memory or u.visible_to(team)
 
 
 ## The siege staging point on `lane` (where big ships gather first). The
@@ -456,6 +578,10 @@ func tick(dt: float) -> void:
 	# Step 4: the mothership's own income, in credits per second (a tuned
 	# number: a feature module may change it, see Rules.tune).
 	earn(float(Rules.tune("mothership_skim", Rules.MOTHERSHIP_SKIM)) * dt)
+	# Step 4b: the build list (Production): finished items leave, ships being built
+	# count up and arrive, and items waiting for ore start if they can pay. It runs
+	# before the old queues so an item it starts moves on this very tick.
+	production.tick(dt)
 	# Step 5: move the facility and research queues on (TeamTech).
 	tech.tick(dt, ms)
 	# Step 6: build mining drones (TeamDrones).
@@ -483,3 +609,9 @@ func drone_danger(node_id: String, now: float, window: float = 150.0) -> int:
 ## TeamDrones.tick().
 func _drone_line(dt: float) -> void:
 	drone_line.tick(dt)
+
+
+## How many ordered mining drones are not yet built: the one being built in
+## drone_queue plus the ones waiting or on hold in the build list.
+func drones_queued() -> int:
+	return drone_queue.size() + production.idle_count(Production.DRONE)

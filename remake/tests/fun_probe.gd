@@ -17,6 +17,13 @@ extends Node
 ##   fun_probe_motherships.gd the endgame: hull pressure, sieges, limbo
 ##   fun_probe_lead.gd        who is ahead (worth, and adv_index.gd)
 ##   fun_probe_economy.gd     money: pay for play, spending, admiral orders
+##   fun_probe_meter.gd       the damage meter (only with damage_model on)
+##   fun_probe_hurt.gd        what the computer did with broken ships (only with damage_model on)
+##   fun_probe_access.gd      the way to a capital ship (only with its options)
+##   fun_probe_post.gd        the middle post destroyed and after (only with its options)
+##   fun_probe_wings.gd       wingmen, crews and Fighters (only with --fun-wings, line WINGS_JSON)
+##   fun_probe_drift.gd       the computer Fighters' drifts (only with --fun-drift, line DRIFT_JSON)
+##   fun_probe_aiw.gd         the AI week's numbers, for each team apart ("aiw"; its own time: line AIW_COST)
 ##   fun_stats.gd             small maths helpers (median, correlation)
 ## This file starts them, feeds them the game's events and runs their
 ## timers: every tick (TTK hits, treasury changes), every second, every
@@ -63,6 +70,16 @@ extends Node
 ## --late run never prints it. The line is still called FUN_JSON30 whatever
 ## the time, so use another time only for quick tests of the snapshot itself.
 ##
+## ECON_E1 {...} (E1, the economy): one more line at the end, printed beside FUN_JSON: the three ore numbers in effect
+## (see --tune), the money and the share of pilots in capital ships at 10, 20 and 30 minutes (the marks; --econ-marks=<a>,<b>,<c>
+## moves them, a test option), the same readings once more at the match's end ("end"), and when each team
+## finished each research. It only reads.
+## DRONES {...}: one more line at the end of every match (drones_line()): each team's mining drones paid for, given free
+## and lost. A team's starting drones are in neither of the first two.
+## --plan-order=<0|1>:<rush|balanced> (a test-only option) gives that team's computer Admiral a fixed build order;
+## --cap-readings (bare or =on) adds the CAPA_ lines: what each team and pilot waited for on the way to a capital ship.
+## --post-kill=<0|1>:<second> (a test-only option) destroys that team's middle post at that match second;
+## --post-lock-mid=<seconds> gives a fallen middle post its own rebuild timer. Both add the POST_ lines.
 ## HOW TO READ THE OUTPUT: the one line that matters is "FUN_JSON {...}": a
 ## JSON text (a standard way to write a dictionary as text). Times in
 ## "..._min" are in minutes, "..._secs"/"..._s" in seconds, "-1" means
@@ -70,6 +87,18 @@ extends Node
 ## (for example the late numbers of a 20-minute run). tools/fun_score.py
 ## turns a folder of these lines into the FUN score; its --at30 option reads
 ## the FUN_JSON30 lines instead.
+##   "map" is the map played ("standard" or "trace"); "overloads_started" and
+## "vents_started" count the match's overloads and vents;
+## "minion_deaths_by_type" splits the pilot ship deaths to minions by the
+## minion's type, and "minion_death_share_by_type" gives each as a share of
+## all pilot ship deaths.
+##   "counting" is 2 (the first line of a run says so too): "ship_deaths",
+## the shares by cause, "deaths_per_pilot_per_10min" and
+## "avg_dead_secs_per_death" leave out the Admiral, whose deaths are in
+## "admiral_deaths". "kills_per_min" still counts every one. In "deaths_by",
+## "crew" is a bought ship's kill, and "minion" holds a minion's shot that
+## lands after the minion is gone (both were "other"). A line without
+## "counting" counted the old way.
 ##
 ## WHO USES IT: main.gd loads it for --test=fun_probe (for --test=<name> it
 ## loads tests/<name>.gd, adds it after the World and calls setup()). The
@@ -93,6 +122,20 @@ const MsPart := preload("res://tests/lib/fun_probe_motherships.gd")
 const LeadPart := preload("res://tests/lib/fun_probe_lead.gd")
 ## Money and admiral orders.
 const EconomyPart := preload("res://tests/lib/fun_probe_economy.gd")
+## The damage meter.
+const MeterPart := preload("res://tests/lib/fun_probe_meter.gd")
+## Broken ships: what the computer did because of damage.
+const HurtPart := preload("res://tests/lib/fun_probe_hurt.gd")
+## Capital access (only with its options).
+const AccessPart := preload("res://tests/lib/fun_probe_access.gd")
+## Defense posts (only with its options).
+const PostPart := preload("res://tests/lib/fun_probe_post.gd")
+## Wingmen, crews and Fighters (only with --fun-wings; prints WINGS_JSON).
+const WingsPart := preload("res://tests/lib/fun_probe_wings.gd")
+## The computer Fighters' drifts (only with --fun-drift; prints DRIFT_JSON).
+const DriftPart := preload("res://tests/lib/fun_probe_drift.gd")
+## The AI week's numbers, for each team apart.
+const AiwPart := preload("res://tests/lib/fun_probe_aiw.gd")
 ## The FUN_JSON format version (v1 had no such field).
 const VERSION := 2
 ## The default match time (seconds) of the FUN_JSON30 snapshot: 30:00.
@@ -126,6 +169,26 @@ var ms: MsPart
 var lead: LeadPart
 ## The accountant.
 var economy: EconomyPart
+## The damage meter.
+var meter: MeterPart
+## Broken ships.
+var hurt: HurtPart
+## The capital-access part.
+var access: AccessPart
+## The defense-post part.
+var post: PostPart
+## The wings part.
+var wings: WingsPart
+## The drift part.
+var drift: DriftPart
+## The AI week's numbers by team.
+var aiw: AiwPart
+## The wall clock (milliseconds) when watching began, for the AIW_COST line.
+var _wall_ms := 0
+## Seconds since its last watch.
+var _t_cap := 0.0
+## Seconds since the last post reading.
+var _t_cap5 := 0.0
 
 ## Seconds since the last once-a-second sample.
 var _t_sec := 0.0
@@ -148,6 +211,7 @@ var _snapped := false
 ## game's events.
 func setup(w: World) -> void:
 	world = w
+	print("fun_probe: counting=2 (the Admiral's deaths are in admiral_deaths, not in the pilots' death numbers; deaths_by names crew)")
 	secs = float(Game.opt("secs", 3600.0))
 	# Step 1: --late: the late-game setup (tests/lib/late_game.gd); --secs
 	# then counts from 25:00.
@@ -171,18 +235,36 @@ func setup(w: World) -> void:
 	lead = LeadPart.new(start_t)
 	economy = EconomyPart.new()
 	economy.start(world)
+	meter = MeterPart.new()
+	meter.start()
+	hurt = HurtPart.new()
+	hurt.start()
+	access = AccessPart.new()
+	access.start(world, economy.mark_secs)
+	access.header()
+	post = PostPart.new()
+	post.start(world)
+	post.header()
+	wings = WingsPart.new()
+	wings.start(world)
+	drift = DriftPart.new()
+	drift.start(world)
+	aiw = AiwPart.new()
+	_wall_ms = Time.get_ticks_msec()
 	# Step 3: the game's events. (A "signal" is a message the game sends;
 	# Godot calls each connected function with its values.)
 	Events.unit_killed.connect(_on_unit_killed)
 	Events.turret_destroyed.connect(_on_turret_destroyed)
 	Events.credits_earned.connect(_on_credits_earned)
 	Events.admiral_result.connect(_on_admiral_result)
+	Events.research_done.connect(_on_research_done)
 	# Step 4: the per-hit event, only in builds that have it. We connect by
 	# name, so this file still loads in builds without it.
 	if Events.has_signal("damage_applied") and world.combat.get("emit_damage_events") != null:
 		world.combat.set("emit_damage_events", true)
 		Events.connect("damage_applied", _on_damage_applied)
 		hook = true
+	aiw.hooked = hook
 
 
 ## A unit died (`u`; `info` is the DamageInfo of the killing blow). The
@@ -195,13 +277,17 @@ func _on_unit_killed(u: Node, info: RefCounted) -> void:
 	if unit == null or d == null:
 		return
 	kills.on_unit_killed(world, unit, d)
+	wings.on_unit_killed(unit, d)
+	drift.on_unit_killed(unit)
+	aiw.on_unit_killed(world, unit, d)
 	if unit.kind == Unit.K_SHIP:
 		var s := unit as Ship
 		ttk.on_death(world, s)
+		meter.note_death(s, d)
+		hurt.note_death(world, s, d)
 		time_part.note_death(s.profile, world.time)
-		var killer := d.source_profile as PilotProfile
-		if killer != null and killer.team != s.team:
-			lead.note_pilot_kill(killer.team, world.time)
+		if KillsPart.is_pilot_kill(s, d):
+			lead.note_pilot_kill(KillsPart.pilot_of(d).team, world.time)
 
 
 ## A turret was destroyed by team `by_team` (Events.turret_destroyed).
@@ -209,6 +295,7 @@ func _on_turret_destroyed(t: Node, by_team: int) -> void:
 	var n := t as Node2D
 	if n != null:
 		kills.on_turret_destroyed(world, n, by_team)
+		aiw.on_turret_destroyed(n)
 
 
 ## A pilot was paid (Events.credits_earned).
@@ -225,10 +312,18 @@ func _on_admiral_result(team: int, action: String, ok: bool, _message: String) -
 	economy.on_admiral_result(world, team, action, ok)
 
 
+## A team finished a research (Events.research_done): the economy part keeps the time.
+func _on_research_done(team: int, id: String) -> void:
+	economy.on_research(world, team, id)
+
+
 ## One hit (Events.damage_applied, only in builds that have it): `target`
 ## was hit by `info` for `amount` damage, `hull_dmg` of it to the hull.
-func _on_damage_applied(target: Node, info: RefCounted, _amount: float, hull_dmg: float) -> void:
+func _on_damage_applied(target: Node, info: RefCounted, amount: float, hull_dmg: float) -> void:
+	aiw.on_damage(world, target, info, amount, hull_dmg)
 	ms.on_damage(target, info, hull_dmg)
+	wings.on_damage(target, info)
+	drift.on_damage(target, info)
 
 
 ## Godot calls this every tick; `dt` is the tick's length in seconds. Run
@@ -239,6 +334,11 @@ func _physics_process(dt: float) -> void:
 	# Every tick: hits for the TTK stopwatch, and treasury changes.
 	ttk.tick(world)
 	economy.tick(world)
+	# The damage meter samples on every tick, so a short dip is not missed (it does nothing with damage_model off).
+	meter.sample(world)
+	hurt.sample(world)
+	# The AI week's numbers: launches on every tick, the rest every quarter second.
+	aiw.tick(world)
 	# Once a second: every pilot's bucket, strain, the motherships' first
 	# hull damage and the sieges.
 	_t_sec += dt
@@ -270,6 +370,20 @@ func _physics_process(dt: float) -> void:
 		_t_min -= 60.0
 		time_part.sample_minute(world)
 		economy.sample_minute(world)
+	# The capital and post readings: nothing without their options.
+	post.tick(world)
+	wings.tick(dt)
+	drift.tick(dt)
+	access.tick(world)
+	_t_cap += dt
+	if _t_cap >= 1.0:
+		_t_cap -= 1.0
+		access.watch(world)
+		access.sample(world)
+	_t_cap5 += dt
+	if _t_cap5 >= 5.0:
+		_t_cap5 -= 5.0
+		post.sample(world)
 	# The snapshot: the first time the clock reaches the snapshot time, print
 	# what FUN_JSON would be if the watch ended now. It only reads: the
 	# mothership watcher is finished on a copy (finish() changes it), so the
@@ -282,9 +396,31 @@ func _physics_process(dt: float) -> void:
 	# The end: time is up, or a mothership died.
 	if world.time >= secs or world.phase != "play":
 		_done = true
+		world.end_field_trips("match_end")
 		ms.finish(world, world.phase != "play")
 		print("FUN_JSON " + JSON.stringify(_results(ms, secs)))
+		print("ECON_E1 " + JSON.stringify(economy.econ_report(world)))
+		print(drones_line(world))
+		_end_lines()
 		get_tree().quit()
+
+
+## The DRONES line: each team's mining drones paid for by its Admiral, given free
+## by its mothership and lost, as [Aurelian, Cinder], such as
+## `DRONES {"paid":[3,9],"free":[0,5],"lost":[1,12]}`. It only reads.
+static func drones_line(w: World) -> String:
+	var a := w.teams[0]
+	var c := w.teams[1]
+	return "DRONES {\"paid\":[%d,%d],\"free\":[%d,%d],\"lost\":[%d,%d]}" % [a.drones_paid, c.drones_paid, a.drones_free, c.drones_free, a.drones_lost, c.drones_lost]
+
+
+## The last line of each optional part (nothing without its option).
+func _end_lines() -> void:
+	access.finish(world)
+	post.finish(world)
+	wings.finish()
+	drift.finish()
+	print("AIW_COST ms=%d of=%d" % [aiw.spent_us / 1000, Time.get_ticks_msec() - _wall_ms])
 
 
 ## Minutes watched between match times `from_t` and `to_t` (seconds),
@@ -300,7 +436,8 @@ func _watched_min(from_t: float, to_t: float) -> float:
 ## run, or the snapshot time. Version 1's keys keep their names and meaning;
 ## see docs/FUN_RESEARCH.md for the rest.
 func _results(mship: MsPart, cap: float) -> Dictionary:
-	# Step 1: the match, the watch, and the AI pilots with their skills.
+	# Step 1: the match, the watch, and the AI pilots with their skills (the
+	# computer admiral's seat is not one of them: PilotProfile.is_ai_pilot()).
 	var ended := world.phase != "play"
 	var winner := world.winner if ended else -1
 	var obs_secs := world.time - start_t
@@ -308,7 +445,7 @@ func _results(mship: MsPart, cap: float) -> Dictionary:
 	var pilots: Array = []
 	var skills: Array = []
 	for p: PilotProfile in world.profiles:
-		if not p.is_human:
+		if p.is_ai_pilot():
 			pilots.append(p)
 			var ai: PilotAI = world.pilot_ai.get(p)
 			skills.append(ai.skill if ai != null else 0.0)
@@ -316,11 +453,16 @@ func _results(mship: MsPart, cap: float) -> Dictionary:
 	var out := {
 		"probe": "fun_probe",
 		"version": VERSION,
+		"counting": 2,
 		"seed": int(Game.opt("seed", -1)),
+		"map": str(MapLayout._plan.id),
+		"overloads_started": int(Game.usage.get("overloads_started", 0)),
+		"vents_started": int(Game.usage.get("vents_started", 0)),
 		"late_start": late,
 		"start_min": snappedf(start_t / 60.0, 0.01),
 		"secs_cap": int(cap),
 		"variants": Game.variants,
+		"team_variants": Game.team_variants,
 		"skill_jitter": Game.opt("skill-jitter") != null,
 		"damage_hook": hook,
 		"ended": ended,
@@ -356,8 +498,9 @@ func _results(mship: MsPart, cap: float) -> Dictionary:
 	out.merge(economy.results(world, pilots, skills, _watched_min(1800.0, INF)))
 	# Step 3: the v1 rates, now per minute WATCHED (the same as before for a
 	# run from 0:00; right for a --late run too).
+	# The pilots' rates leave the Admiral's deaths out; kills_per_min is every death of the match, as before.
 	var ship_deaths := int(kr["ship_deaths"])
-	out["kills_per_min"] = snappedf(float(ship_deaths) / maxf(0.01, obs_min), 0.01)
+	out["kills_per_min"] = snappedf(float(ship_deaths + int(kr["admiral_deaths"])) / maxf(0.01, obs_min), 0.01)
 	out["deaths_per_pilot_per_10min"] = snappedf(float(ship_deaths) / maxf(1.0, float(pilots.size())) / maxf(0.01, obs_min) * 10.0, 0.01)
 	out["avg_dead_secs_per_death"] = snappedf(time_part.t_dead / maxf(1.0, float(ship_deaths)), 0.1)
 	out["turrets_destroyed"] = [world.teams[0].turrets_destroyed, world.teams[1].turrets_destroyed]
@@ -375,4 +518,9 @@ func _results(mship: MsPart, cap: float) -> Dictionary:
 	var usage = Game.get("usage")
 	if usage is Dictionary:
 		out["usage"] = (usage as Dictionary).duplicate(true)
+	if meter.on:
+		out["meter"] = meter.report()
+	if hurt.on:
+		out["hurt"] = hurt.report()
+	out["aiw"] = aiw.results()
 	return out

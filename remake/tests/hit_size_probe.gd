@@ -58,7 +58,7 @@ const NEVER := -999.0
 var world: World
 ## The unit that fires the probing shots (team 0's mothership).
 var _src: Unit
-## Where the measured unit stands: open ground between the lanes.
+## Where the measured unit stands: open ground in the middle of the mid lane.
 var _home := Vector2.ZERO
 ## A far corner where finished units are put away.
 var _away := Vector2(-5000.0, -5000.0)
@@ -71,7 +71,7 @@ var _put_away := 0
 func setup(w: World) -> void:
 	world = w
 	world.set_physics_process(false)
-	_home = Vector2(MapLayout.CX, MapLayout.H * 0.3)
+	_home = Vector2(MapLayout.CX, MapLayout.CY - 1400.0)
 	_run.call_deferred()
 
 

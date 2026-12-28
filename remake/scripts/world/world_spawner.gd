@@ -1,8 +1,8 @@
 class_name WorldSpawner
 extends RefCounted
 ## WHAT THIS IS: the factory for new units. Every new pilot ship, minion,
-## drone, turret, repair bay, ward, derelict and snub fighter in the match
-## is made here.
+## drone, turret, repair bay, ward, derelict, snub fighter and practice
+## range target drone in the match is made here.
 ##
 ## HOW IT WORKS: each spawn function makes the unit's node from its scene
 ## file, then follows WorldRegistry's recipe: attach() (id, world link,
@@ -19,21 +19,23 @@ extends RefCounted
 ## The pilot ship scene.
 const SHIP_SCENE := preload("res://scenes/entities/ship.tscn")
 ## The lane minion scene.
-const MINION_SCENE := preload("res://scenes/entities/minion.tscn")
+var MINION_SCENE: PackedScene = load("res://scenes/entities/minion.tscn")
 ## The turret scene.
-const TURRET_SCENE := preload("res://scenes/entities/turret.tscn")
+var TURRET_SCENE: PackedScene = load("res://scenes/entities/turret.tscn")
+## The defense post scene.
+var POST_SCENE: PackedScene = load("res://scenes/entities/defense_post.tscn")
 ## The repair bay scene.
-const BAY_SCENE := preload("res://scenes/entities/repair_bay.tscn")
+var BAY_SCENE: PackedScene = load("res://scenes/entities/repair_bay.tscn")
 ## The repair drone scene.
-const REPAIR_DRONE_SCENE := preload("res://scenes/entities/repair_drone.tscn")
+var REPAIR_DRONE_SCENE: PackedScene = load("res://scenes/entities/repair_drone.tscn")
 ## The mining drone scene.
-const MINING_DRONE_SCENE := preload("res://scenes/entities/mining_drone.tscn")
+var MINING_DRONE_SCENE: PackedScene = load("res://scenes/entities/mining_drone.tscn")
 ## The ward scene.
-const WARD_SCENE := preload("res://scenes/entities/ward.tscn")
+var WARD_SCENE: PackedScene = load("res://scenes/entities/ward.tscn")
 ## The derelict (jungle monster) scene.
-const DERELICT_SCENE := preload("res://scenes/entities/derelict.tscn")
+var DERELICT_SCENE: PackedScene = load("res://scenes/entities/derelict.tscn")
 ## The snub fighter scene.
-const SNUB_SCENE := preload("res://scenes/entities/snub_fighter.tscn")
+var SNUB_SCENE: PackedScene = load("res://scenes/entities/snub_fighter.tscn")
 
 ## The world the new units go into.
 var world: World
@@ -103,6 +105,16 @@ func spawn_turret(team: int, n: ResourceNode, slot: int, ttype: String, instant:
 	return t
 
 
+## Make the defense post of place `ps` (a PostSite): finished at once with full
+## hull when `instant`, else at 30% hull and building up (see DefensePost.setup).
+func spawn_post(ps: PostSite, instant: bool = false) -> DefensePost:
+	var p: DefensePost = POST_SCENE.instantiate()
+	world.registry.attach(p)
+	p.setup(world, ps, instant)
+	world.registry.index(p)
+	return p
+
+
 ## Launch a repair bay for `team`. It starts at the mothership's launch
 ## point 2 and flies to `target`, where it anchors.
 func spawn_bay(team: int, target: Vector2) -> RepairBay:
@@ -123,6 +135,18 @@ func spawn_ward(team: int, target: Vector2) -> Ward:
 	w.setup(world, team, ms.launch_point(1), target)
 	world.registry.index(w)
 	return w
+
+
+## Make a practice range's target drone of kind `kind_id` (a key of PracticeDrones.ROWS)
+## at `at`. It belongs to no team. Its painter is made by its own setup(), so it has no
+## scene file.
+func spawn_practice_drone(kind_id: String, at: Vector2) -> PracticeDrone:
+	var d := PracticeDrone.new()
+	d.name = "PracticeDrone"
+	world.registry.attach(d)
+	d.setup(world, kind_id, at)
+	world.registry.index(d)
+	return d
 
 
 ## Make the derelict of jungle camp `camp_id` (type `type_id`, a key of

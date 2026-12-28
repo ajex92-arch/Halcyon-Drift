@@ -30,7 +30,7 @@ extends RefCounted
 ##
 ## THE AI: the AI pilots who already route energy (RoutingPayoffSystems
 ## checks that the original PilotSystems rule asked for a routing change;
-## that rule is the existing skill > 0.55 one, nothing new) hold Weapons
+## that rule is the PilotEnergyRules energy_skill one, nothing new) hold Weapons
 ## when an enemy ship is 1.2 to 2 weapon ranges away, so they are charged
 ## when the fight starts instead of switching on contact. RoleBrains puts
 ## the new part into the brains.
@@ -186,6 +186,8 @@ func _fired(s: Ship, st: Dictionary) -> bool:
 			cds[i] = m.cd
 			continue
 		if m.is_beam:
+			# A bolt gun (the Lance) has beam_firing on only the tick its bolt leaves, so each
+			# bolt counts as a shot.
 			beam_now = beam_now or m.beam_firing
 		elif m.cd > cds[i] + 0.0001:
 			fired = true

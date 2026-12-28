@@ -12,7 +12,7 @@ extends RefCounted
 ## HOW IT WORKS: "only small ships fit" is enforced in three places, and this
 ## module relaxes each one only while the variant is on:
 ##   1. The map. Each jungle entrance is a gate of two big rocks with a gap
-##      of MapLayout.CHOKE_GAP (86 world units; 101 once the rocks' solid
+##      of MapLayout.CHOKE_GAP (70 world units; 85 once the rocks' solid
 ##      shapes are counted) and the winding jungle paths are kept clear of
 ##      filler rocks to a half-width of MapLayout.PATH_HALF (150). The map
 ##      maker asks choke_gap() and path_half() here instead. "medium" opens
@@ -78,7 +78,7 @@ static func level() -> int:
 	return 0
 
 
-## The gate opening the map maker uses (world units): the ordinary 86
+## The gate opening the map maker uses (world units): the ordinary 70
 ## unless the variant is on. MapBuilderWalls calls it.
 static func choke_gap() -> float:
 	match level():
@@ -112,35 +112,85 @@ static func route_small(ship: Ship) -> bool:
 	return ship.is_small() or (level() > 0 and allows(ship))
 
 
+## Is this the new map (the half-turn map), where a pilot's ship asks the road map (RouteGraph) at its own size level?
+## False on the standard map, where the old small-or-not answer stays. The one place that decides it; plan_route and
+## PilotAI.level_of ask it.
+static func new_map_levels() -> bool:
+	return MapLayout.SYMMETRY == "half_turn"
+
+
 ## The route a pilot ship should fly from `from` to `to` (the same list of
-## points as RouteGraph.path). Small ships, and every ship with the variant
-## off, get RouteGraph.path(from, to, ship.is_small()) as always. A bigger
+## points as RouteGraph.path). On the standard map, small ships, and every ship with the variant
+## off, get RouteGraph.path(from, to, ship.is_small()) as always (standard map only). A bigger
 ## ship that is allowed in gets the lane-only route or the jungle route,
 ## whichever takes less flying time. The way onto the road map is the cheapest
 ## dot the ship can fly to (RouteGraph.entry()), and the route is empty with
 ## RouteGraph.no_entry set when there is none; `strict` false asks for the old
 ## way, the nearest dot, even when rocks hide it. The dots in `banned` are not
-## used as the way onto the map. PilotFlight calls it.
-static func plan_route(route: RouteGraph, ship: Ship, from: Vector2, to: Vector2, strict := true, banned := PackedInt32Array()) -> PackedVector2Array:
+## used as the way onto the map. On the new map (new_map_levels()) the ship asks the road map at the size level lv,
+## or at PilotAI.level_of(ship) when lv is left out: level 0 may use every road, a bigger ship takes the lane-only road
+## or the road its level may use, whichever takes less flying time, and the variant plays no part. PilotFlight calls it.
+## `see` is PilotAI.sight_pad(): it is handed on to RouteGraph.path_level(), and of two roads the one whose last dot sees
+## the goal so is taken (_seeing()).
+static func plan_route(route: RouteGraph, ship: Ship, from: Vector2, to: Vector2, strict := true, banned := PackedInt32Array(), lv := -1, see := -1.0) -> PackedVector2Array:
 	var radius := ship.radius if strict else 0.0
+	# Step 0: the new map. A pilot's ship asks the road map at its size level: lv when it is 0 or more, else the ship's own
+	# (PilotAI.level_of). Level 0 may use every road. A bigger ship takes the lane-only road or the road its level may use,
+	# whichever takes less flying time (as step 2 does for the variant, which plays no part here). The standard map keeps
+	# the code below.
+	if new_map_levels():
+		var ask: int = lv if lv >= 0 else PilotAI.level_of(ship)
+		if ask <= RouteGraph.LEVEL_STRIKE or ask >= RouteGraph.LEVEL_LANES:
+			return route.path_level(from, to, clampi(ask, RouteGraph.LEVEL_STRIKE, RouteGraph.LEVEL_LANES), radius, banned, see)
+		var lane_road := route.path_level(from, to, RouteGraph.LEVEL_LANES, radius, banned, see)
+		var level_road := route.path_level(from, to, ask, radius, banned, see)
+		if level_road.is_empty():
+			return lane_road
+		if level_road != lane_road:
+			Game.count_usage("big_route_choices")
+		var sighted := _seeing(route, level_road, lane_road, see)
+		if not sighted.is_empty():
+			return sighted
+		if lane_road.is_empty() or _flying_time(level_road, ship) < _flying_time(lane_road, ship):
+			if _touches_jungle(level_road, ship):
+				Game.count_usage("big_jungle_routes")
+			return level_road
+		return lane_road
 	# Step 1: the ordinary answer for ships that are not affected.
 	if ship.is_small() or level() == 0 or not allows(ship):
-		return route.path(from, to, ship.is_small(), radius, banned)
+		return route.path(from, to, ship.is_small(), radius, banned, see)
 	# Step 2: the two candidates.
-	var lanes := route.path(from, to, false, radius, banned)
-	var jungle := route.path(from, to, true, radius, banned)
+	var lanes := route.path(from, to, false, radius, banned, see)
+	var jungle := route.path(from, to, true, radius, banned, see)
 	if jungle.is_empty():
 		return lanes
 	# A real choice exists when the jungle-allowed route differs from the
 	# lane-only one (count it, so a report can compare choices and picks).
 	if jungle != lanes:
 		Game.count_usage("big_route_choices")
+	var seen := _seeing(route, jungle, lanes, see)
+	if not seen.is_empty():
+		return seen
 	if lanes.is_empty() or _flying_time(jungle, ship) < _flying_time(lanes, ship):
 		# Count the jungle routes a big ship really takes.
 		if _touches_jungle(jungle, ship):
 			Game.count_usage("big_jungle_routes")
 		return jungle
 	return lanes
+
+
+## Of the roads `a` and `b` to one goal, the one whose last dot sees it with `see` to spare when the other's does not, if
+## it is at most Rules.MOVE_DOT_MAX_EXTRA longer (or the other is empty). Empty when the two do not differ so (with a
+## `see` below 0, never): the flying times decide then.
+static func _seeing(route: RouteGraph, a: PackedVector2Array, b: PackedVector2Array, see: float) -> PackedVector2Array:
+	var a_sees := route.sees_end(a, see)
+	if a_sees == route.sees_end(b, see):
+		return PackedVector2Array()
+	var sighted := a if a_sees else b
+	var other := b if a_sees else a
+	if other.is_empty() or RouteGraph.road_length(sighted) - RouteGraph.road_length(other) <= Rules.MOVE_DOT_MAX_EXTRA:
+		return sighted
+	return PackedVector2Array()
 
 
 ## Flying time (seconds, rough) of the route `pts` for `ship`: each leg's

@@ -248,6 +248,10 @@ func plan_now(ship: Ship, to: Vector2) -> bool:
 ## FAR_MIN away to be worth flying to. When it plans a way, the escape path and
 ## the route that goes on from its dot are set (_start()).
 func _plan_escape(ship: Ship, to: Vector2) -> void:
+	# Farther off the map than the search square reaches there is no rock to get round and every line test is as long
+	# as the way back: plan nothing. PilotFlight then flies at the nearest route dot, which brings the ship back (FREEZE2).
+	if not Rect2(0.0, 0.0, MapLayout.W, MapLayout.H).grow(COARSE_HALF).has_point(ship.global_position):
+		return
 	var best := _search(ship, to, false, 0)
 	if best["dot"] == Vector2.INF:
 		var fine := _search(ship, to, true, int(best["work"]))
@@ -410,18 +414,18 @@ func _search(ship: Ship, to: Vector2, fine: bool, spent: int) -> Dictionary:
 
 
 ## The points a way out of the rocks should lead the ship to see: the
-## CANDIDATE_DOTS route dots it may use that are cheapest to join on the way to
+## CANDIDATE_DOTS route dots it may use (dots at or above the brain's route level, PilotAI.route_level) that are cheapest to join on the way to
 ## the goal ("distance from the ship to the dot" + "cost of the rest of the
 ## route", as RouteGraph.entry() weighs them), topped up with the nearest dots
 ## when fewer than that are in range; then the goal itself.
 func _candidates(ship: Ship, to: Vector2) -> PackedVector2Array:
 	var route := ai.world.map.route
 	var p := ship.global_position
-	var small := JungleBigFeature.route_small(ship)
-	var costs := route.costs_to(route.nearest(to, small), small)
+	var lv := ai.route_level(ship)
+	var costs := route.costs_to_level(route.end_dot(p, to, lv, ai.sight_pad(ship, to)), lv)
 	var order: Array = []
 	for k in route.pos.size():
-		if small or route.jungle[k] == 0:
+		if route.level[k] >= lv:
 			var d := p.distance_to(route.pos[k])
 			if not costs.is_empty() and costs[k] != INF and d <= RouteGraph.ENTRY_RANGE:
 				order.append([d + costs[k], k])
@@ -453,13 +457,13 @@ func _start(ship: Ship, to: Vector2, pts: PackedVector2Array, dot: Vector2, dist
 
 
 ## Put the escape's waypoints, and the route from the dot it leads to, in the
-## brain's route (PilotAI.path), which travel() does not touch while the
+## brain's route (PilotAI.path; the route on from the dot is asked at the brain's route level), which travel() does not touch while the
 ## escape is on.
 func _publish_route(ship: Ship) -> void:
 	var brain := ai
 	var route := PackedVector2Array(_path)
 	if _dot != Vector2.INF:
-		route.append_array(brain.world.map.route.path(_dot, _goal, JungleBigFeature.route_small(ship)))
+		route.append_array(brain.world.map.route.path_level(_dot, _goal, brain.route_level(ship), 0.0, PackedInt32Array(), brain.sight_pad(ship, _goal)))
 	brain.path = route
 	brain.path_i = 0
 	brain.path_goal = _goal
@@ -546,7 +550,7 @@ func follow(ship: Ship) -> bool:
 		_path = PackedVector2Array()
 		_time_left = 0.0
 		if done and _dot != Vector2.INF:
-			brain.path = brain.world.map.route.path(_dot, _goal, JungleBigFeature.route_small(ship))
+			brain.path = brain.world.map.route.path_level(_dot, _goal, brain.route_level(ship), 0.0, PackedInt32Array(), brain.sight_pad(ship, _goal))
 			brain.path_i = 0
 			brain.path_goal = _goal
 		else:
@@ -580,7 +584,8 @@ func follow(ship: Ship) -> bool:
 	var err := absf(Util.ang_diff(ship.rotation, (wp - p).angle()))
 	var speed := ship.velocity.length()
 	var fwd := 0.45 if err < 0.5 else (0.1 if err < 1.2 else 0.0)
-	if speed > 170.0:
+	# Tail first the thrust above is already the brake (PilotFlight.tail_first).
+	if speed > 170.0 and not PilotFlight.tail_first(ship):
 		fwd = minf(fwd, -0.4 if speed > 260.0 else 0.0)
 	c.face_point = wp
 	c.forward = fwd

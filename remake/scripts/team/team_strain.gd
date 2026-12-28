@@ -1,21 +1,22 @@
 class_name TeamStrain
 extends RefCounted
 ## WHAT THIS IS: the "respawn strain" rule. Bringing pilots back is hard
-## work for a mothership: if Rules.STRAIN_RESPAWNS (4) pilots respawn
+## work for a mothership: if Rules.STRAIN_RESPAWNS (2) pilots respawn
 ## within Rules.STRAIN_WINDOW (30 seconds), the mothership is strained for
 ## Rules.STRAIN_TIME (20 seconds). While strained, its guns are slowed and
 ## its shields stop recharging.
 ##
 ## HOW IT WORKS: note_respawn() writes down the match time of each pilot
 ## respawn (minions don't count) and forgets the ones older than 30 s.
-## When 4 or more are left, strain is set to 20 s (or kept, if more than
+## When 2 or more are left, strain is set to 20 s (or kept, if more than
 ## that is left). tick() counts it down to 0. The start is posted in the
 ## message feed. The Mothership reads TeamState.strain_t to slow its guns
 ## (Rules.STRAIN_WEAPON_MULT) and stop its shield regeneration.
 ##
 ## WHO USES IT: TeamState makes one (TeamState.strain), runs tick() every
 ## tick and forwards note_respawn() here. MatchRules calls
-## TeamState.note_respawn() when a dead pilot is back in the hangar. The
+## TeamState.note_respawn() when a dead pilot is back in the hangar (not for
+## the admiral's own ship: only pilots strain the mothership). The
 ## admiral board and the HUD top bar show TeamState.strain_t.
 
 ## The team this part belongs to (we read and set respawn_log and

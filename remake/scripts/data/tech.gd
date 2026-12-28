@@ -12,7 +12,7 @@ extends RefCounted
 ##   TECHS       research items (one researches at a time, 3 may be
 ##               queued). Each needs the Research Module plus the facility
 ##               of its column.
-## Both are paid in full from the team treasury when they are queued, and
+## Both are paid in full from the team treasury when the build list starts them, and
 ## the queues themselves are run by TeamTech (team_tech.gd). The research
 ## board shows TECHS in columns (COLUMNS), and the helper functions at the
 ## bottom answer "may we queue this?" and "may our pilots buy this hull?".
@@ -24,8 +24,7 @@ extends RefCounted
 ##   req_fac   facilities that must be built first (a list of ids)
 ##   req_tech  research that must be finished first (a list of ids)
 ##   blurb     what it does, in words for players; read it through
-##             facility_blurb(), which fills in "{fleet_cap}" (the Fleet
-##             Command limit of this match) and "{spool}" (the seconds a
+##             facility_blurb(), which fills in "{spool}" (the seconds a
 ##             hyperspace launch spools up in this match)
 ## A research item's fields:
 ##   label, cost [credits], time [seconds] and blurb, as above
@@ -36,7 +35,7 @@ extends RefCounted
 ##   effect    what it gives once finished (see below)
 ##
 ## A tech's `effect` dictionary is applied by TeamState.apply_effect():
-##   unlock_ship:id  drive:tier  armor:tier  torp_dmg  scout_emp  repair_bays
+##   unlock_ship:id  drive:tier  armor:tier  fan_gain  torp_hp  scout_emp  repair_bays
 ##   bay_drones  bay_defenses  drone_armor  mining_capacity  stipend
 ##   turret_torp  turret_armor  team_range  ward_upgrade
 ##   ms_hull  ms_shield  ms_pd  ms_flak  ms_heavy  ms_ion
@@ -49,7 +48,10 @@ extends RefCounted
 ##   drive            +1 drive level for that tier: +8% top speed and +6%
 ##                    engine push per level (ShipStats)
 ##   armor            +1 armor level for that tier: +15% hull per level
-##   torp_dmg         extra torpedo damage for pilot ships (0.25 = +25%)
+##   fan_gain         more points a tick for the Bomber's tightness score (1 takes
+##                    it from +2 to +3 a tick: the fan is tight in 2 s, not 3 s)
+##   torp_hp          more hit points for our torpedoes against point defense
+##                    and flak (0.5 = +50%)
 ##   scout_emp        the Scout's Ping also stalls enemy engines
 ##   repair_bays      the admiral may build repair bays
 ##   bay_drones       more repair drones in every repair bay (+1 each)
@@ -106,9 +108,9 @@ const FACILITIES := {
 	"sensors": {"label": "Advanced Sensors Array", "cost": 700.0, "time": 30.0, "req_fac": ["research"], "req_tech": [],
 		"blurb": "+20% vision for every friendly unit; opens sensor research."},
 	"hyperspace": {"label": "Hyperspace Module", "cost": 1200.0, "time": 40.0, "req_fac": ["research", "corvette"], "req_tech": [],
-		"blurb": "Pilots can launch straight to any friendly repair bay ({spool}s spool-up)."},
+		"blurb": "Pilots can launch straight to a friendly repair bay or turret ({spool}s spool-up)."},
 	"fleet": {"label": "Fleet Command Module", "cost": 2000.0, "time": 60.0, "req_fac": ["capital"], "req_tech": [],
-		"blurb": "Direct minion control. Free minion waves stop; buy up to {fleet_cap} minions and order them."},
+		"blurb": "No effect this match."},
 }
 
 ## Research columns, in board order. "research" = General, "flagship" =
@@ -125,9 +127,11 @@ const COLUMN_LABEL := {"fighter": "Fighter", "research": "General", "corvette": 
 const TECHS := {
 	# Fighter column.
 	"fusionBombs": {"label": "Fusion Bombs", "column": "fighter", "req": [], "cost": 500.0, "time": 45.0, "effect": {"unlock_ship": "bomber"}, "blurb": "Unlocks the Bomber."},
-	"lanceBeams": {"label": "Lance Beams", "column": "fighter", "req": [], "cost": 550.0, "time": 45.0, "effect": {"unlock_ship": "lance"}, "blurb": "Unlocks the Lance Fighter."},
-	"scoutEmp": {"label": "Scout EMP", "column": "fighter", "req": [], "cost": 300.0, "time": 15.0, "effect": {"scout_emp": true}, "blurb": "Scout Ping also stalls enemy engines within 900 for 3s."},
-	"improvedBombs": {"label": "Improved Bombs", "column": "fighter", "req": ["fusionBombs"], "cost": 500.0, "time": 25.0, "effect": {"torp_dmg": 0.25}, "blurb": "Bomber torpedoes deal +25% damage."},
+	"lancetTorps": {"label": "Strike Torpedoes", "column": "fighter", "req": [], "cost": 250.0, "time": 20.0, "effect": {"unlock_ship": "bomber_light"}, "blurb": "Unlocks the Light Bomber."},
+	"lanceBeams": {"label": "Lance Bolts", "column": "fighter", "req": [], "cost": 550.0, "time": 45.0, "effect": {"unlock_ship": "lance"}, "blurb": "Unlocks the Lance Fighter."},
+	"scoutEmp": {"label": "Scout EMP", "column": "fighter", "req": [], "cost": 300.0, "time": 15.0, "effect": {"scout_emp": true}, "blurb": "Scout Ping cuts enemy thrust by 65% and blocks boost for 3s within 900 units."},
+	"improvedBombs": {"label": "Steady Sights", "column": "fighter", "req": ["fusionBombs"], "cost": 500.0, "time": 25.0, "effect": {"fan_gain": 1}, "blurb": "The Bomber's fan closes faster: tight in 2 s instead of 3 s. Unlocks the Heavy Bomber."},
+	"torpedoArmor": {"label": "Armoured Torpedoes", "column": "fighter", "req": ["improvedBombs"], "cost": 450.0, "time": 25.0, "effect": {"torp_hp": 0.5}, "blurb": "Bomber torpedoes take 50% more to shoot down."},
 	"fighterDrive1": {"label": "Fighter Drive 1", "column": "fighter", "req": [], "cost": 350.0, "time": 20.0, "effect": {"drive": "small"}, "blurb": "Strike craft: +8% top speed, +6% acceleration."},
 	"fighterDrive2": {"label": "Fighter Drive 2", "column": "fighter", "req": ["fighterDrive1"], "cost": 600.0, "time": 30.0, "effect": {"drive": "small"}, "blurb": "Strike craft: another +8% top speed, +6% acceleration."},
 	# General column (Research Module).
@@ -149,7 +153,7 @@ const TECHS := {
 	"corvetteArmor1": {"label": "Corvette Armor 1", "column": "corvette", "req": [], "cost": 400.0, "time": 22.0, "effect": {"armor": "medium"}, "blurb": "Corvettes: +15% hull."},
 	"corvetteArmor2": {"label": "Corvette Armor 2", "column": "corvette", "req": ["corvetteArmor1"], "cost": 600.0, "time": 30.0, "effect": {"armor": "medium"}, "blurb": "Corvettes: another +15% hull."},
 	# Frigate column.
-	"ionCannons": {"label": "Ion Cannons", "column": "frigate", "req": [], "cost": 900.0, "time": 60.0, "effect": {"unlock_ship": "ion"}, "blurb": "Unlocks the Ion Frigate."},
+	"ionCannons": {"label": "Ion Cannons", "column": "frigate", "req": [], "cost": 900.0, "time": 60.0, "effect": {"unlock_ship": "ion"}, "blurb": "Unlocks the Ion Frigate. Its ion beam hits shields only."},
 	"frigateDrive1": {"label": "Frigate Drive 1", "column": "frigate", "req": [], "cost": 400.0, "time": 22.0, "effect": {"drive": "large"}, "blurb": "Frigates: +8% top speed, +6% acceleration."},
 	"frigateDrive2": {"label": "Frigate Drive 2", "column": "frigate", "req": ["frigateDrive1"], "cost": 650.0, "time": 30.0, "effect": {"drive": "large"}, "blurb": "Frigates: another +8% top speed, +6% acceleration."},
 	"frigateArmor1": {"label": "Frigate Armor 1", "column": "frigate", "req": [], "cost": 450.0, "time": 24.0, "effect": {"armor": "large"}, "blurb": "Frigates: +15% hull."},
@@ -178,7 +182,7 @@ const TECHS := {
 	"msFlak": {"label": "Flak Batteries", "column": "flagship", "req": [], "cost": 1000.0, "time": 40.0, "effect": {"ms_flak": 4}, "blurb": "Mothership: 4 flak batteries against strike craft."},
 	"msHeavy1": {"label": "Heavy Batteries I", "column": "flagship", "req": [], "cost": 1200.0, "time": 45.0, "effect": {"ms_heavy": 2}, "blurb": "Mothership: 2 heavy cannon turrets against frigates and capitals."},
 	"msHeavy2": {"label": "Heavy Batteries II", "column": "flagship", "req": ["msHeavy1"], "cost": 1800.0, "time": 55.0, "effect": {"ms_heavy": 2}, "blurb": "Mothership: 2 more heavy cannon turrets."},
-	"msIon": {"label": "Ion Lance", "column": "flagship", "req": ["msHeavy1"], "req_fac": ["capital"], "cost": 2500.0, "time": 70.0, "effect": {"ms_ion": 1}, "blurb": "Mothership: a huge ion beam that carves through capital ships."},
+	"msIon": {"label": "Ion Lance", "column": "flagship", "req": ["msHeavy1"], "req_fac": ["capital"], "cost": 2500.0, "time": 70.0, "effect": {"ms_ion": 1}, "blurb": "Mothership: adds an ion beam that strips shields. It can't damage hull."},
 	# Launch bays: late-game ways to spend team money that make our minion
 	# waves stronger. (Playtest: late in the game, treasuries piled up to
 	# 19,000 credits with nothing left to buy, and no base was ever
@@ -193,7 +197,7 @@ const TECHS := {
 ## Every research id, in the order the board lists them (the board then
 ## sorts them into their columns), so an item sits below what it needs.
 const ORDER := [
-	"fusionBombs", "improvedBombs", "lanceBeams", "scoutEmp", "fighterDrive1", "fighterDrive2",
+	"lancetTorps", "fusionBombs", "improvedBombs", "torpedoArmor", "lanceBeams", "scoutEmp", "fighterDrive1", "fighterDrive2",
 	"corvetteChassis", "frigateChassis", "repairBays", "repairDrones2", "repairDrones3", "repairDrones4", "bayDefenses",
 	"droneArmor1", "droneArmor2", "improvedMining", "pilotStipend",
 	"commandSystems", "corvetteDrive1", "corvetteDrive2", "corvetteArmor1", "corvetteArmor2",
@@ -228,16 +232,13 @@ static func blurb(id: String) -> String:
 
 
 ## The description of mothership module (facility) `id` for players: its
-## "blurb", with "{fleet_cap}" replaced by the most bought minions a team may
-## have alive in this match (Minions.control_cap(): 30 in the old rules, 60 in
-## the standard rules through the fleet_cap variant) and "{spool}" by the seconds a
-## hyperspace launch spools up (World.HYPERSPACE_SPOOL, 6, unless the redeploy
-## variant tuned "hyperspace_spool" to 4), so the Fleet Command and Hyperspace
-## Module cards never show a stale number. The admiral board's module cards
-## show it.
+## "blurb", with "{spool}" replaced by the seconds a hyperspace launch spools up
+## (World.HYPERSPACE_SPOOL, 6, unless the redeploy variant tuned "hyperspace_spool"
+## to 4), so the Hyperspace Module's card never shows a stale number. The admiral
+## board's module cards show it.
 static func facility_blurb(id: String) -> String:
 	var spool := int(Rules.tune("hyperspace_spool", World.HYPERSPACE_SPOOL))
-	return String(FACILITIES[id]["blurb"]).format({"fleet_cap": Minions.control_cap(), "spool": spool})
+	return String(FACILITIES[id]["blurb"]).format({"spool": spool})
 
 
 ## Why a research item can't be queued, or "" if it can. `planned` = done +

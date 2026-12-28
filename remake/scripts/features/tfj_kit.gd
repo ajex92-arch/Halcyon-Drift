@@ -74,7 +74,7 @@ static func apply_test_hull(d: Derelict) -> void:
 ## 300 for strike craft; 75% of the main gun's reach, between that and 1,500,
 ## for bigger ships), the target is the best enemy near us (pilots and
 ## structures first, like the normal lane job) or, when nothing else is in
-## reach and we are close, the derelict itself. Sets the brain's goal,
+## reach, we are close and our team sees it, the derelict itself. Sets the brain's goal,
 ## target, lock_target and intent. The modules call this from their
 ## pilot_think() when their AI rule says "go".
 static func attack_derelict(brain: PilotAI, ship: Ship, d: Derelict) -> void:
@@ -87,6 +87,6 @@ static func attack_derelict(brain: PilotAI, ship: Ship, d: Derelict) -> void:
 	brain.intent = ""
 	brain.target = brain.targeting.pick_target(ship, PilotTargeting.engage_range(ship))
 	var given_up := brain.skip_id != 0 and d.get_instance_id() == brain.skip_id and brain.world.time < brain.skip_until
-	if brain.target == null and not given_up and ship.global_position.distance_to(d.global_position) < maxf(1500.0, stand + 700.0):
+	if brain.target == null and not given_up and d.visible_to(ship.team) and ship.global_position.distance_to(d.global_position) < maxf(1500.0, stand + 700.0):
 		brain.target = d
 	brain.lock_target = brain.target

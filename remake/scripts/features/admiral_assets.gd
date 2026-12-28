@@ -100,16 +100,16 @@ func install(w: World) -> void:
 		"id": "sweep", "label": "Sensor Sweep", "cost": SWEEP_COST, "cooldown": SWEEP_COOLDOWN,
 		"needs_point": true, "radius": SWEEP_RADIUS, "color": Palette.VEIL,
 		"hint": "Click a spot your team can see to light up %d units around it for %d s" % [int(SWEEP_RADIUS), int(SWEEP_TIME)],
-		"tip": "%d credits, %d s cooldown. A sight source of radius %d at a spot you can see, for %d s.%s" % [int(SWEEP_COST), int(SWEEP_COOLDOWN), int(SWEEP_RADIUS), int(SWEEP_TIME), " It sees through asteroids." if mode == "xray" else " Rocks still block its sight."],
-		"help": "Sensor Sweep (%d credits, every %d s): pick a spot your team can see. For %d seconds a sensor there sees %d units around it, so your pilots can spot and shoot what hides there.%s" % [int(SWEEP_COST), int(SWEEP_COOLDOWN), int(SWEEP_TIME), int(SWEEP_RADIUS), " This version sees through asteroids." if mode == "xray" else " Asteroids block it like any sight."],
+		"tip": "%d team funds, %d s cooldown. A sight source of radius %d at a spot you can see, for %d s.%s" % [int(SWEEP_COST), int(SWEEP_COOLDOWN), int(SWEEP_RADIUS), int(SWEEP_TIME), " It sees through asteroids." if mode == "xray" else " Rocks still block its sight."],
+		"help": "Sensor Sweep (%d team funds, every %d s): pick a spot your team can see. For %d seconds a sensor there sees %d units around it, so your pilots can spot and shoot what hides there.%s" % [int(SWEEP_COST), int(SWEEP_COOLDOWN), int(SWEEP_TIME), int(SWEEP_RADIUS), " This version sees through asteroids." if mode == "xray" else " Asteroids block it like any sight."],
 		"blocker": _sweep_blocker, "run": _sweep_run, "tag": _sweep_tag,
 	})
 	CommandOrders.add(world, {
 		"id": "supply", "label": "Supply Drop", "cost": SUPPLY_COST, "cooldown": SUPPLY_COOLDOWN,
 		"needs_point": true, "radius": SUPPLY_RADIUS, "color": Palette.REPAIR,
 		"hint": "Click a spot your team can see: four repair drones fly there and mend ships for %d s" % int(SupplyDrone.WORK_TIME),
-		"tip": "%d credits, %d s cooldown. %d repair drones fly from the mothership (900 u/s) and mend friendly pilot ships within %d of the spot for %d s." % [int(SUPPLY_COST), int(SUPPLY_COOLDOWN), SUPPLY_DRONES, int(SUPPLY_RADIUS), int(SupplyDrone.WORK_TIME)],
-		"help": "Supply Drop (%d credits, every %d s): pick a spot your team can see. Four repair drones leave the mothership and fly there fast; for %d seconds they mend friendly pilot ships within %d units, like a repair bay's drones. Enemies can shoot them down." % [int(SUPPLY_COST), int(SUPPLY_COOLDOWN), int(SupplyDrone.WORK_TIME), int(SUPPLY_RADIUS)],
+		"tip": "%d team funds, %d s cooldown. %d repair drones fly from the mothership (900 u/s) and mend friendly pilot ships within %d of the spot for %d s." % [int(SUPPLY_COST), int(SUPPLY_COOLDOWN), SUPPLY_DRONES, int(SUPPLY_RADIUS), int(SupplyDrone.WORK_TIME)],
+		"help": "Supply Drop (%d team funds, every %d s): pick a spot your team can see. Four repair drones leave the mothership and fly there fast; for %d seconds they mend friendly pilot ships within %d units, like a repair bay's drones. Enemies can shoot them down." % [int(SUPPLY_COST), int(SUPPLY_COOLDOWN), int(SupplyDrone.WORK_TIME), int(SUPPLY_RADIUS)],
 		"blocker": _supply_blocker, "run": _supply_run, "tag": _supply_tag,
 	})
 	if mode == "full":
@@ -117,8 +117,8 @@ func install(w: World) -> void:
 			"id": "barrage", "label": "Barrage", "cost": BARRAGE_COST, "cooldown": BARRAGE_COOLDOWN,
 			"needs_point": true, "radius": BARRAGE_RADIUS, "color": Color(1.0, 0.2, 0.15),
 			"hint": "Click a spot within %d of your mothership: a red circle shows to BOTH teams for %d s, then it takes %d damage" % [int(BARRAGE_RANGE), int(BARRAGE_DELAY), int(BARRAGE_DAMAGE)],
-			"tip": "%d credits, %d s cooldown. The spot must be within %d of your mothership. Both teams see a red circle for %d s, then every enemy unit inside %d takes %d damage." % [int(BARRAGE_COST), int(BARRAGE_COOLDOWN), int(BARRAGE_RANGE), int(BARRAGE_DELAY), int(BARRAGE_RADIUS), int(BARRAGE_DAMAGE)],
-			"help": "Mothership Barrage (%d credits, every %d s): pick a spot within %d units of your mothership. A red circle shows on BOTH teams' maps for %d seconds (the enemy can fly out of it), then every enemy unit within %d units takes %d damage. Enemy motherships are not hit." % [int(BARRAGE_COST), int(BARRAGE_COOLDOWN), int(BARRAGE_RANGE), int(BARRAGE_DELAY), int(BARRAGE_RADIUS), int(BARRAGE_DAMAGE)],
+			"tip": "%d team funds, %d s cooldown. The spot must be within %d of your mothership. Both teams see a red circle for %d s, then every enemy unit inside %d takes %d damage." % [int(BARRAGE_COST), int(BARRAGE_COOLDOWN), int(BARRAGE_RANGE), int(BARRAGE_DELAY), int(BARRAGE_RADIUS), int(BARRAGE_DAMAGE)],
+			"help": "Mothership Barrage (%d team funds, every %d s): pick a spot within %d units of your mothership. A red circle shows on BOTH teams' maps for %d seconds (the enemy can fly out of it), then every enemy unit within %d units takes %d damage. Enemy motherships are not hit." % [int(BARRAGE_COST), int(BARRAGE_COOLDOWN), int(BARRAGE_RANGE), int(BARRAGE_DELAY), int(BARRAGE_RADIUS), int(BARRAGE_DAMAGE)],
 			"blocker": _barrage_blocker, "run": _barrage_run, "tag": _barrage_tag,
 		})
 	# Step 2: the AI admiral's use of them, and the tick hook.
@@ -238,7 +238,7 @@ func _land(team: int, pos: Vector2) -> void:
 	# while we hit them).
 	var victims: Array = []
 	for u: Unit in world.units:
-		if u.alive and u.team == enemy and u.global_position.distance_to(pos) <= BARRAGE_RADIUS + u.hit_radius():
+		if u.alive and u.team == enemy and u.edge_dist(pos) <= BARRAGE_RADIUS:
 			victims.append(u)
 	# Step 2: hit each one.
 	for u: Unit in victims:

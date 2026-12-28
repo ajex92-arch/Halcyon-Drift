@@ -568,7 +568,8 @@ func draw_overlay(cv: Node2D) -> void:
 		for e: Array in route.adj[i]:
 			if int(e[0]) > i:
 				var q: Vector2 = route.pos[int(e[0])]
-				cv.draw_line(p, q, Color(0.3, 0.9, 0.6, 0.55) if bool(e[1]) else Color(0.9, 0.9, 0.3, 0.5), 1.6 * u)
+				var lk := Color(0.9, 0.9, 0.3, 0.5) if int(e[3]) == 4 else (Color(0.3, 0.9, 0.6, 0.55) if int(e[3]) == 0 else (Color(0.3, 0.85, 0.9, 0.55) if int(e[3]) == 1 else Color(0.9, 0.6, 0.3, 0.55)))
+				cv.draw_line(p, q, lk, 1.6 * u)
 	var s := _find_ship()
 	if s == null:
 		return

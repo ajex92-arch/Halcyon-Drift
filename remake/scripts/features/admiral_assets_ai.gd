@@ -80,7 +80,7 @@ func _init(w: World, t: int) -> void:
 ## Called by the feature's tick hook every tick: once a second, think.
 func tick(dt: float) -> void:
 	# Only a computer admiral uses these orders on its own.
-	if not AdmiralWeak.ai_acts(world, team):
+	if not AdmiralWeak.ai_acts_seat(world, team):
 		return
 	think_t -= dt
 	if think_t > 0.0:
@@ -169,7 +169,8 @@ func _supply(ms: Mothership) -> bool:
 			if o.global_position.distance_to(s.global_position) <= SUPPLY_CLUSTER:
 				n += 1
 				sum += o.global_position
-				hull += o.hull_frac()
+				# (A ship that dies by function counts as whole unless a drone has something to mend on it.)
+				hull += o.hull_frac() if not o.by_function or o.repair.needs(o) else 1.0
 		if n < SUPPLY_CLUSTER_MIN or n <= best_n or hull / float(n) >= SUPPLY_HULL:
 			continue
 		var mid := sum / float(n)

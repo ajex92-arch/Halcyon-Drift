@@ -18,6 +18,11 @@ extends RefCounted
 ##     (the "cache") is emptied when a rock is destroyed.
 ##   - Reveals (the Scout Ping special) light a whole circle for a few
 ##     seconds, ignoring rocks.
+##   - Cover patches (gas clouds and hidden pockets, VisionCover) mark some
+##     cells as "hidden from outside". They block no ray, so the light passes
+##     through them as through open space, but a unit standing in a patch is
+##     seen by the other team only if is_visible() finds its cell open (a
+##     unit of that team inside the same patch, or a reveal circle).
 ##
 ## The "stamp" trick: each team has a counter (its stamp) that goes up by
 ## one at every update, and a lit cell stores the stamp of the update that
@@ -26,16 +31,18 @@ extends RefCounted
 ## matching.
 ##
 ## Whether a UNIT is seen is decided by WorldVisibility: it is seen if its
-## cell is lit, or if it is within Rules.VISION_TOUCH (350 world units) of
-## one of the team's units. Wards have their own stealth rule there.
+## cell is lit (and open, in a cover patch), or if it is within
+## Rules.VISION_TOUCH (350 world units) of one of the team's units. Wards have
+## their own stealth rule there.
 ##
-## WHO USES IT: WorldSetup makes it (World.vision), calls setup(), connects
+## WHO USES IT: WorldSetup makes it (World.vision), calls setup() (which reads
+## the map's cover patches from MapCover), connects
 ## AsteroidField.rock_destroyed to on_rock_destroyed(), and lights both
 ## teams once at the start. WorldVisibility calls update_team() for one
 ## team every 0.1 s (so each team 5 times a second, Rules.VISION_HZ) and
 ## reads is_visible() and reveals. ShipAbilities adds reveals (Scout Ping).
-## FogView draws the fog from lit, explored and stamp; the Minimap asks
-## is_explored(). Projectiles, Effects, Sfx, WorldRegistry and
+## FogView draws the fog from lit, explored, stamp and cover; the Minimap
+## asks is_explored(). Projectiles, Effects, Sfx, WorldRegistry and
 ## AdmiralCommand ask is_visible().
 
 ## Number of grid columns: the map width divided by the cell size, rounded
@@ -62,6 +69,9 @@ var explored: Array = []
 var reveals: Array = []
 ## The ray caster part (vision_rays.gd), made by setup().
 var rays: VisionRays
+## The cover part (vision_cover.gd): which cells are gas clouds or hidden
+## pockets, and which teams may see into them right now. Made by setup().
+var cover: VisionCover
 ## Per team (index 0 and 1): the cell + radius keys (cell * 64 + radius in
 ## cells) whose cells update_team() has already marked as explored, so it
 ## doesn't mark them again at every update. Emptied with the ray cache when
@@ -80,8 +90,9 @@ func setup(w: World) -> void:
 	cols = int(ceil(MapLayout.W / cell))
 	rows = int(ceil(MapLayout.H / cell))
 	blocked.resize(cols * rows)
-	# Step 2: the ray caster (it needs the grid size).
+	# Step 2: the ray caster and the cover part (they need the grid size).
 	rays = VisionRays.new(self)
+	cover = VisionCover.new(self)
 	# Step 3: empty lit and explored lists for both teams.
 	for t in 2:
 		var l := PackedInt32Array()
@@ -92,12 +103,27 @@ func setup(w: World) -> void:
 		explored.append(e)
 	# Step 4: mark the cells the asteroids block.
 	rebuild_blocked()
+	# Step 5: mark the cells of the map's cover patches (gas clouds).
+	for p: Dictionary in MapCover.patches():
+		var size: Vector2 = p["size"]
+		cover.add_ellipse(str(p["kind"]), p["pos"], size.x * 0.5, size.y * 0.5, str(p["id"]), int(p["rot_deg"]))
+
+
+## Let the ray caster and the cover part forget this Vision. Each of them holds it and it holds
+## each of them, so without this none of the three is ever freed after a match. World calls it
+## last as it leaves the tree; nothing may ask about sight after it.
+func release() -> void:
+	if rays != null:
+		rays.vision = null
+	if cover != null:
+		cover.vision = null
 
 
 ## Work out again which cells the asteroids block. A live rock blocks every
 ## cell whose centre lies within 90% of its radius. A rock that covers no
 ## cell centre that way still blocks the one cell it sits in, if its radius
-## is over 60 world units. Afterwards the ray cache is emptied, because the
+## is over 60 world units. Pebbles (the last rocks, from AsteroidField.pebble_from
+## on) block nothing. Afterwards the ray cache is emptied, because the
 ## old answers may be wrong now.
 func rebuild_blocked() -> void:
 	blocked.fill(0)
@@ -106,6 +132,9 @@ func rebuild_blocked() -> void:
 		# Destroyed rocks block nothing.
 		if f.alive[i] == 0:
 			continue
+		# Pebbles (the last rocks, from pebble_from on) block no sight.
+		if f.pebble_from >= 0 and i >= f.pebble_from:
+			break
 		# The box of cells that the rock (shrunk to 90%) could cover.
 		var p := f.pos[i]
 		var r := f.rad[i] * 0.9
@@ -137,12 +166,17 @@ func cell_of(p: Vector2) -> int:
 	return clampi(int(p.x / cell), 0, cols - 1) + clampi(int(p.y / cell), 0, rows - 1) * cols
 
 
-## True if team `team` can see point `p` right now (its cell is lit). Any
-## other team number (such as -1 for a spectator) sees everything.
+## True if team `team` can see point `p` right now: its cell is lit, and if
+## the cell is in a cover patch, the patch is open for the team (it has a
+## unit inside the patch, or a reveal covers the cell). Any other team number
+## (such as -1 for a spectator) sees everything.
 func is_visible(team: int, p: Vector2) -> bool:
 	if team < 0 or team > 1:
 		return true
-	return (lit[team] as PackedInt32Array)[cell_of(p)] == int(stamp[team])
+	var c := cell_of(p)
+	if (lit[team] as PackedInt32Array)[c] != int(stamp[team]):
+		return false
+	return not cover.any or cover.id_of[c] == 0 or cover.is_open(team, c)
 
 
 ## True if team `team` (0 or 1) has ever seen point `p`'s cell.
@@ -155,6 +189,16 @@ func is_explored(team: int, p: Vector2) -> bool:
 ## team's next update_team() on.
 func reveal(team: int, p: Vector2, r: float, secs: float) -> void:
 	reveals.append({"team": team, "pos": p, "r": r, "until": world.time + secs})
+
+
+## A unit fired a weapon. If it stands in a cover patch, everyone sees it for
+## Rules.COVER_REVEAL_TICKS ticks from now (WorldVisibility.refresh() shows it
+## at the next update of each team, within 0.2 s). WeaponMount calls this for
+## every shot and every tick of a beam. Does nothing on a map with no cover.
+func note_shot(u: Unit) -> void:
+	if not cover.any or cover.id_of[cell_of(u.global_position)] == 0:
+		return
+	u.revealed_until = world.visibility.ticks + Rules.COVER_REVEAL_TICKS
 
 
 ## Work out again which cells team `team` sees. `viewers` holds one
@@ -201,8 +245,13 @@ func update_team(team: int, viewers: Array) -> void:
 			for idx in seen:
 				l[idx] = s
 				e[idx] = 1
+	# Step 2b: a cover patch that holds one of the team's viewers opens for
+	# the team (every cell of it), so the team sees the units inside.
+	if cover.any:
+		cover.open_occupied(team, viewers, s)
 	# Step 3: reveals light every cell whose centre is in their circle,
-	# ignoring rocks. Expired reveals (of either team) are dropped here.
+	# ignoring rocks (and open the cover cells among them). Expired reveals
+	# (of either team) are dropped here.
 	var keep: Array = []
 	for rv: Dictionary in reveals:
 		if world.time > float(rv["until"]):
@@ -222,6 +271,8 @@ func update_team(team: int, viewers: Array) -> void:
 				if cc.distance_to(p) <= rr:
 					l[cx + cy * cols] = s
 					e[cx + cy * cols] = 1
+					if cover.any:
+						cover.open_cell(team, cx + cy * cols, s)
 	reveals = keep
 
 

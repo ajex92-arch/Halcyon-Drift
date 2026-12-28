@@ -10,7 +10,8 @@ extends Node
 ## zoom), frees the camera from following anyone and points it there,
 ## zoomed so about 4,500 world units fit across the screen. At the time
 ## itself it waits for the frame to be drawn and saves it as a PNG. After
-## the last picture it quits.
+## the last picture it stitches the pictures into a short video clip (see
+## below) and quits.
 ## Two things keep the camera on the fight. The grid search skips a unit
 ## that was freed this frame (is_instance_valid(), the same check the hull
 ## gallery makes; without it the search stops with "Trying to assign
@@ -31,6 +32,14 @@ extends Node
 ## the game 3 times faster. --shots is the folder for the pictures
 ## (default: Godot's user data folder). --times lists the match times in
 ## seconds (default 120,240,360).
+## The clip: for a video that shows the pace of the match, ask for many
+## pictures, for example one every 10 seconds of the first ten minutes
+## (--times=60,70,80 and so on up to 600). When the last picture is saved, the
+## test stitches all of them into <shots>/spec_clip.mp4 with ffmpeg: a short
+## video that a phone plays (tests/lib/shot_clip.gd has the settings). It
+## needs ffmpeg on the PATH; without it the tour says so and keeps the
+## pictures. --clip=0 makes no clip; --clip-fps=N sets its frames a second
+## (default 12).
 ##
 ## HOW TO READ THE OUTPUT: four kinds of line. "aim <match time> busiest
 ## spot (x, y)" when the camera is pointed. "shot <path>" for each picture;
@@ -39,13 +48,20 @@ extends Node
 ## <match time>: camera (x, y), N units in view (S pilot ships, M
 ## minions)", what the picture shows. When S and M are both 0 it is
 ## followed by "FAIL spectate shot <number> at <match time>: no pilot ship
-## or minion in view". The last line is "spectate_shots: done N pictures, F
-## failures", where 0 failures means every picture shows ships or minions.
+## or minion in view". Before the last line comes one "clip ..." line: the
+## video's file, its pictures, length, frame rate, size in pixels and file
+## size, or why there is no clip. The last line is "spectate_shots: done N
+## pictures, F failures", where 0 failures means every picture shows ships or
+## minions.
 ##
 ## WHO USES IT: main.gd loads it for --test=spectate_shots (for
 ## --test=<name> it loads tests/<name>.gd, adds it after the World and
 ## calls setup()). It moves the World's CameraRig (free, look_at_point,
-## target_zoom, zoom, set_process) and searches World.unit_hash.
+## target_zoom, zoom, set_process) and searches World.unit_hash. It hands
+## its pictures to ShotClip.make() (tests/lib/shot_clip.gd) for the clip.
+
+## The clip maker (tests/lib/shot_clip.gd; it has no class_name).
+const ShotClip := preload("res://tests/lib/shot_clip.gd")
 
 ## The running match (set by setup()).
 var world: World
@@ -60,6 +76,9 @@ var idx := 0
 var aimed := false
 ## How many pictures had no pilot ship or minion in view (see _in_view()).
 var failures := 0
+## The file names of the pictures saved so far, in the order they were taken;
+## the clip is made from them.
+var saved := PackedStringArray()
 
 
 ## main.gd calls this once, right after the World is built. Read the
@@ -102,6 +121,7 @@ func _process(_dt: float) -> void:
 		await RenderingServer.frame_post_draw
 		var path := dir.path_join("spec_%02d_%s.png" % [idx, Util.clock(world.time).replace(":", "m")])
 		get_viewport().get_texture().get_image().save_png(path)
+		saved.append(path.get_file())
 		print("shot ", path)
 		# Step 3: say what the picture shows; a picture with no pilot ship
 		# and no minion in it is a failure (the camera is pointing at nothing).
@@ -112,8 +132,10 @@ func _process(_dt: float) -> void:
 		if int(seen[1]) + int(seen[2]) == 0:
 			failures += 1
 			print("FAIL spectate shot %d at %s: no pilot ship or minion in view" % [idx, Util.clock(world.time)])
-		# Step 4: that was the last picture: quit.
+		# Step 4: that was the last picture: stitch the clip (it prints its
+		# own line), say how it went, and quit.
 		if idx >= times.size():
+			ShotClip.make(dir, saved, "spec_clip.mp4")
 			print("spectate_shots: done %d pictures, %d failures" % [idx, failures])
 			get_tree().quit()
 

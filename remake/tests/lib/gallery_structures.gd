@@ -21,9 +21,10 @@ extends RefCounted
 ##   - the size: a tower or the Repair Bay is drawn no farther than 15% of its
 ##     radius past its hit circle (REACH_FACTOR times the radius, thorns included),
 ##     the mothership no farther than 15% of its radius past its hit capsule;
-##   - every gun spot sits inside the outline and has a socket piece at its place (the
-##     mothership's 21 spots from Structures.MOTHERSHIP, the middle of a tower or the
-##     bay), and every socket lies inside the outline;
+##   - every gun spot sits inside the outline and has a socket piece of its own weapon
+##     at its place, one socket for one gun, with no socket left over (the mothership's
+##     21 spots from Structures.MOTHERSHIP, the middle of a tower or the bay), and
+##     every socket lies inside the outline;
 ##   - every engine nozzle lies inside the outline.
 ## The hit sizes are read from the game's own data (Structures, TurretData), so a
 ## number that changes there is checked against the drawing.
@@ -184,12 +185,16 @@ static func _size(label: String, id: String, rec: Dictionary, u: float) -> int:
 	return 0
 
 
-## Check 5: every gun spot is inside the outline and has a socket at its place, and
-## every socket piece lies inside the outline. Returns [problems, spots inside, spots].
+## Check 5: every gun spot is inside the outline and has a socket of its weapon at its
+## place, each socket serving one gun and none left over, and every socket piece lies
+## inside the outline. Returns [problems, spots inside, spots].
 static func _mounts(label: String, id: String, rec: Dictionary, u: float) -> Array:
 	var bad := 0
 	var sil: PackedVector2Array = rec["sil"]
 	var spots: Array = _spots(id)
+	var sockets: Array = rec["sockets"]
+	# The numbers (in rec["sockets"]) of the sockets a gun has taken.
+	var taken := {}
 	var inside := 0
 	for s: Dictionary in spots:
 		var at: Vector2 = (s["off"] as Vector2) / u
@@ -198,12 +203,19 @@ static func _mounts(label: String, id: String, rec: Dictionary, u: float) -> Arr
 		else:
 			bad += 1
 			print("FAIL mount %s %s at %s is outside the outline" % [label, s["w"], at])
-		if not _has_socket(rec, at):
+		var own := _free_socket(sockets, taken, str(s["w"]), at)
+		if own < 0:
 			bad += 1
 			print("FAIL mount %s %s at %s has no socket piece" % [label, s["w"], at])
+		else:
+			taken[own] = true
 		if not TurretShapes.CLASS_BY_WEAPON.has(s["w"]):
 			bad += 1
 			print("FAIL mount %s %s has no turret class" % [label, s["w"]])
+	for i in sockets.size():
+		if not taken.has(i):
+			bad += 1
+			print("FAIL mount %s %s socket %s at %s is left over: no gun stands there" % [label, sockets[i]["weapon"], sockets[i]["id"], sockets[i]["at"]])
 	for pc: Dictionary in rec["pieces"]:
 		if pc["kind"] != "mount":
 			continue
@@ -255,12 +267,14 @@ static func _hit_radius(id: String) -> float:
 	return float(Structures.REPAIR_BAY["radius"])
 
 
-## Does structure record `rec` have a socket piece within SOCKET_SLACK of design point `at`?
-static func _has_socket(rec: Dictionary, at: Vector2) -> bool:
-	for s: Dictionary in rec["sockets"]:
-		if (s["at"] as Vector2).distance_to(at) <= SOCKET_SLACK:
-			return true
-	return false
+## The number of a socket of weapon `wid` within SOCKET_SLACK of design point `at` that
+## no gun has taken (`taken`), or -1.
+static func _free_socket(sockets: Array, taken: Dictionary, wid: String, at: Vector2) -> int:
+	for i in sockets.size():
+		var s: Dictionary = sockets[i]
+		if not taken.has(i) and s["weapon"] == wid and (s["at"] as Vector2).distance_to(at) <= SOCKET_SLACK:
+			return i
+	return -1
 
 
 ## The drawn length and width (design units) of record `rec`'s outline.

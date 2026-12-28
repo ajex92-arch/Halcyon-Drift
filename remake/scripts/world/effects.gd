@@ -31,7 +31,8 @@ extends Node2D
 ## torpedo shot down. Units call explosion()
 ## when they die (Ship, Minion, Turret, Mothership, RepairBay, Derelict,
 ## MiningDrone). Ward, SnubFighter and RepairDrone make puffs, and
-## ShipAbilities makes pulses for specials (Scout Ping, Jam, ...).
+## ShipAbilities makes pulses for specials (Scout Ping, Jam, ...). RtsFx draws the
+## arrival pictures of bought ships on it.
 
 ## The most particles alive at once (900).
 const MAX_PARTICLES := 900
@@ -136,8 +137,13 @@ func pulse(p: Vector2, r: float, life: float, color: Color) -> void:
 
 
 ## Every frame (`dt` seconds): age everything, move the particles and the
-## texts, drop what has run out, and ask for a redraw.
-func _process(dt: float) -> void:
+## texts, drop what has run out, and ask for a redraw. The effects follow the
+## world's speed (WorldSpeed): in slow motion they age and fly slower, as the
+## ships do. At normal speed the factor is exactly 1.0 and nothing changes. At a
+## faster speed Godot has already scaled the frame time, so the factor counts
+## as 1 here.
+func _process(frame_dt: float) -> void:
+	var dt := frame_dt * minf(world.speed.factor, 1.0)
 	# Particles: still alive? Then move along their velocity and keep them.
 	var keep: Array = []
 	for pt: Array in parts:
@@ -175,3 +181,5 @@ func _draw() -> void:
 		var k := 1.0 - float(pl[2]) / float(pl[3])
 		var c: Color = pl[4]
 		draw_arc(pl[0], float(pl[1]) * k, 0.0, TAU, 64, Palette.with_alpha(c, (1.0 - k) * 0.6), 2.0 * px, true)
+	# The arrival pictures of bought ships (the slide and the warp streak).
+	RtsFx.draw(self, world, px)

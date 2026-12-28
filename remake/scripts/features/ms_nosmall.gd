@@ -7,7 +7,9 @@ extends RefCounted
 ## ships, both should be needed to push lanes" (it makes pushing the
 ## mothership a big-ship job).
 ##
-## HOW IT WORKS: the variant has one value besides "off" (the default):
+## HOW IT WORKS: the variant has one value besides "off" (the default of the
+## old rules, --preset=none; the standard rules, CouncilPresets "pick", set it
+## to "nosmall"):
 ##   "nosmall"   small ships that are not bombers (strike craft: scouts,
 ##               fighters, lance fighters) no longer pick the enemy
 ##               mothership as a target and no longer push it together with
@@ -20,9 +22,10 @@ extends RefCounted
 ## in Game.usage as "small_siege_skips". The module has no state and draws no
 ## random numbers.
 ##
-## WHO USES IT: FeatureRegistry installs it for --variant=ms:nosmall (nothing
-## to set up). PilotTargeting.pick_target() and push_target() call skips()
-## when World.features has "ms".
+## WHO USES IT: FeatureRegistry installs it whenever the variant is ms:nosmall
+## (the standard rules, or --variant=ms:nosmall; nothing to set up).
+## PilotTargeting.pick_target() and push_target() call skips() when
+## World.features has "ms".
 
 ## The variant key this module belongs to.
 const KEY := "ms"
@@ -41,7 +44,7 @@ static func install(_world: World) -> void:
 static func skips(ship: Ship) -> bool:
 	if Game.variant(KEY) != "nosmall":
 		return false
-	if ship.is_small() and ship.hull_id != "bomber":
+	if ship.is_small() and not Ships.has_role(ship.hull_id, "siege"):
 		Game.count_usage("small_siege_skips")
 		return true
 	return false

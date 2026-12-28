@@ -13,7 +13,7 @@ extends RefCounted
 ## (default 60, so the first waves and the AI pilots are out), gives both teams all
 ## their Flagship research and Bay Defenses (so every gun spot of the mothership
 ## and the bay has its head), hides the HUD, and builds the scene round a spot above
-## the middle of the map (clear of the Crossing): the Aurelian mothership at the west end facing east, the Vhorr one at the
+## the middle of the map (clear of the mid lane's centre site): the Aurelian mothership at the west end facing east, the Vhorr one at the
 ## east end facing west, and for each team a point-defense tower, a torpedo tower and a
 ## Repair Bay between them (the towers turned away from their own mothership, as a
 ## tower stands on its node), then minions of both teams in the middle and up to
@@ -30,8 +30,8 @@ extends RefCounted
 const START := 60.0
 ## Frames the fight plays after the scene is built, unless --scene-frames says otherwise.
 const FRAMES := 150
-## How far (world units) the scene is put above the map's middle (the Crossing), so the
-## ore nodes and the Crossing's rings are not in it.
+## How far (world units) the scene is put above the map's middle (the mid lane's
+## centre site), so the ore nodes and the site's rings are not in it.
 const MID_UP := 1700.0
 ## How far (world units) each mothership stands from the middle of the scene.
 const MS_X := 1250.0
@@ -96,10 +96,16 @@ func _stage(world: World, mid: Vector2) -> void:
 	for t in 2:
 		var side := -1.0 if t == Rules.HALCYON else 1.0
 		var turn := 0.0 if t == Rules.HALCYON else PI
-		var pd := world.spawn_turret(t, world.nodes[t], 0, "pd", true)
+		# (The two turrets stand on two of the team's nodes that have a free slot:
+		# the lane sites already hold their turrets.)
+		var spare: Array = []
+		for n: ResourceNode in world.nodes:
+			if n.side == t and n.free_slot() >= 0:
+				spare.append(n)
+		var pd := world.spawn_turret(t, spare[0], 0, "pd", true)
 		pd.global_position = mid + Vector2(side * 420.0, -560.0)
 		pd.rotation = turn
-		var torp := world.spawn_turret(t, world.nodes[t], 1, "torp", true)
+		var torp := world.spawn_turret(t, spare[1], 0, "torp", true)
 		torp.global_position = mid + Vector2(side * 420.0, 560.0)
 		torp.rotation = turn
 		var bay := world.spawn_bay(t, mid + Vector2(side * 250.0, -300.0))

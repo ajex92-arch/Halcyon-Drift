@@ -29,11 +29,10 @@ extends RefCounted
 ## no new rule: pilots already fly their wave, and the rule makes their
 ## flying matter. Every pass adds 0.5 s per big ship to Game.usage
 ## "big_escorted_seconds" (support 1 or more) or "big_isolated_seconds"
-## (support 0). Other features of this fork may ask support_n() (the
-## Lance hunts ships that are isolated).
+## (support 0). Other features of this fork may ask support_n().
 ##
 ## WHO USES IT: FeatureRegistry installs it for --variant=escort_pd:on.
-## RoleHud reads status(); LanceRoleFeature reads support_n().
+## RoleHud reads status().
 
 ## The variant key this module belongs to.
 const KEY := "escort_pd"

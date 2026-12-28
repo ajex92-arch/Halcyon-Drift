@@ -16,7 +16,8 @@ extends Node
 ## Then _physics_process() runs numbered steps (`step`), one after
 ## another. Each step waits for something to happen (the bay anchors, 25
 ## seconds of healing ...), checks it with _check(), and sets up the next
-## step. Test ships are launched with no brain, so they just sit still.
+## step. Test ships are launched with no brain, so they just sit still. They
+## are hurt by _hurt(), the way the damage model in force hurts a ship.
 ## Step 99 prints the number of failures and quits.
 ##
 ## HOW TO RUN IT ("godot" is the Godot console program, started from the
@@ -61,7 +62,7 @@ var mark_t := 0.0
 var fails := 0
 ## The test spot for the bay (world units; 1 world unit is about one pixel
 ## at normal zoom).
-const P := Vector2(9000, 13000)
+static var P := Vector2(9000, MapLayout.CY)
 
 
 ## main.gd calls this once, right after the World is built. Stop the minion
@@ -104,6 +105,17 @@ func _spawn(hid: String, at: Vector2) -> Ship:
 	return s
 
 
+## Leave ship `s` badly hurt, at 30%. With damage_model on the hull is only the picture of the parts (writing it hurts
+## nothing and no drone comes), so there every part is worn to 30% of its health and the hull follows.
+func _hurt(s: Ship) -> void:
+	if s.by_function:
+		for i in s.parts.count():
+			s.parts.hp[i] = int(s.parts.rows[i]["hp_max"]) * 30 / 100
+		s.follow_meter()
+	else:
+		s.hull = s.hull_max * 0.3
+
+
 ## How many live bay drones (not kit drones) are working on unit `u`.
 func _drones_on(u: Unit) -> int:
 	var n := 0
@@ -137,9 +149,9 @@ func _physics_process(dt: float) -> void:
 			if bay.is_anchored():
 				_check("bay anchored", true, "after %.0fs at %s" % [t, world.place_name(bay.global_position)])
 				fighter = _spawn("fighter", P + Vector2(300, 200))
-				fighter.hull = fighter.hull_max * 0.3
+				_hurt(fighter)
 				frigate = _spawn("flak", P + Vector2(-400, -300))
-				frigate.hull = frigate.hull_max * 0.3
+				_hurt(frigate)
 				mark = fighter.hull
 				mark_t = t
 				step = 1
@@ -149,13 +161,17 @@ func _physics_process(dt: float) -> void:
 		# After 25 s: the fighter healed over 40 hull, with at most 1 drone
 		# on it; the frigate has 2 or 3 drones.
 		1:
-			if t - mark_t > 25.0:
+			# (With damage_model on a drone mends parts, which takes longer: the fighter still holds one of the bay's
+			# two drones at 25 s. The third leaves the bay at 30 s, so the frigate is asked at 45 s there.)
+			var wait := 45.0 if fighter.by_function else 25.0
+			if t - mark_t > wait:
 				var healed := fighter.hull - mark
-				_check("fighter healed by bay", healed > 40.0, "+%.0f hull in 25s" % healed)
+				# (40 hull in 25 s is the old rules' rate. With damage_model on the drones mend parts: the hull must rise.)
+				_check("fighter healed by bay", healed > (0.0 if fighter.by_function else 40.0), "+%.0f hull in %.0fs" % [healed, wait])
 				_check("strike craft gets 1 drone", _drones_on(fighter) <= 1, "%d drones" % _drones_on(fighter))
 				_check("frigate gets up to 3 drones", _drones_on(frigate) <= 3 and _drones_on(frigate) >= 2, "%d drones" % _drones_on(frigate))
 				# Lockout: hit the bay's hull, damage the fighter again.
-				fighter.hull = fighter.hull_max * 0.3
+				_hurt(fighter)
 				_hit(bay, 50.0)
 				_check("bay locked out after hull hit", not bay.can_repair())
 				mark = fighter.hull
@@ -188,7 +204,7 @@ func _physics_process(dt: float) -> void:
 				p.credits = 1000.0
 				p.buy_kit()
 				fighter.global_position = P + Vector2(5000, 0)
-				fighter.hull = fighter.hull_max * 0.3
+				_hurt(fighter)
 				mark = fighter.hull
 				fighter.use_repair_kit()
 				_check("kit drone launched", fighter.kit_drones.size() == 1 and p.kit_count() == 0)
@@ -201,13 +217,14 @@ func _physics_process(dt: float) -> void:
 		5:
 			if t - mark_t > 11.0:
 				var healed := fighter.hull - mark
-				_check("kit healed ~50", healed > 35.0 and healed < 65.0, "+%.0f" % healed)
+				# (About 50 is the old rules' kit. With damage_model on the kit drone mends parts: the hull must rise.)
+				_check("kit healed ~50", healed > 0.0 if fighter.by_function else healed > 35.0 and healed < 65.0, "+%.0f" % healed)
 				_check("kit drone expired", world.repair_drones.filter(func(d): return d.mode == RepairDrone.MODE_KIT and d.alive).is_empty())
 				# Ward at a lit spot near the bay.
 				ward_point = P + Vector2(800, 600)
 				var err := world.command.place_ward(0, ward_point)
 				_check("place ward where we see", err == "", err)
-				var bad := world.command.place_ward(0, Vector2(30000, 13000))
+				var bad := world.command.place_ward(0, Vector2(30000, MapLayout.CY))
 				_check("refuse ward in the dark", bad != "", bad)
 				mark_t = t
 				step = 6

@@ -33,7 +33,9 @@ extends Node2D
 ##
 ## The rock shapes and shades use their own random number maker (Mulberry,
 ## seeded MapLayout.SEED + 77), so they are the same every match and don't
-## disturb any other random numbers.
+## disturb any other random numbers. The plan's pebbles (the last rocks, from
+## pebble_from on) use a second maker, seeded MapLayout.SEED + 211, are skipped by
+## seal_tight_gaps() and damage(), and are skipped by Vision.
 ##
 ## WHO USES IT: the World scene has one, the "Asteroids" node
 ## (World.asteroids). WorldSetup.build() calls build() with the map, then
@@ -100,6 +102,10 @@ var shapes: Array[RID] = []
 var chunks := {}
 ## The part that finds rocks (made in _init()).
 var queries: AsteroidFieldQueries
+## Index of the first pebble (the plan's small rocks, always last); -1 = none.
+## Pebbles take their shapes from their own random number maker, are never
+## sealed or damaged, and Vision skips them.
+var pebble_from := -1
 
 
 ## Make the search part (with its empty grid) as soon as the node exists.
@@ -111,8 +117,13 @@ func _init() -> void:
 func build(info: MapInfo) -> void:
 	# One random number maker for all the rock shapes, used in rock order.
 	var rng := Mulberry.new(MapLayout.SEED + 77)
+	# Pebbles (the last rocks) draw their shapes from a second maker, so no
+	# earlier rock's shape or shade changes.
+	var pebble_rng := Mulberry.new(MapLayout.SEED + 211)
+	pebble_from = info.pebble_from
 	for i in info.rock_pos.size():
-		_add(info.rock_pos[i], info.rock_r[i], info.rock_node[i] == 1, rng)
+		var is_pebble := pebble_from >= 0 and i >= pebble_from
+		_add(info.rock_pos[i], info.rock_r[i], info.rock_node[i] == 1, pebble_rng if is_pebble else rng)
 	# Let the search part get ready for this many rocks, then draw them all.
 	queries.make_room(pos.size())
 	for key in chunks:
@@ -211,9 +222,15 @@ func blocked(p: Vector2, r: float) -> bool:
 
 ## Capital guns chip destructible rocks; at 0 hp the rock is gone for good.
 ## Rock number `i` loses `amount` hp. A bad number, a dead rock or an ore
-## rock is ignored.
+## rock is ignored, and so is every hit on a map whose plan says its rocks cannot be
+## broken (MapLayout.ROCKS_BREAKABLE false); the rock's hp is still filled in, so
+## nothing else moves.
 func damage(i: int, amount: float) -> void:
+	if not MapLayout.ROCKS_BREAKABLE:
+		return
 	if i < 0 or alive[i] == 0 or node_rock[i] == 1:
+		return
+	if pebble_from >= 0 and i >= pebble_from:
 		return
 	hp[i] -= amount
 	if hp[i] <= 0.0:
@@ -226,9 +243,9 @@ func damage(i: int, amount: float) -> void:
 ## get a wedged ship out. Both rocks of every pair whose gap is between
 ## TIGHT_LO and TIGHT_HI grow until the gap is TIGHT_TARGET (a scout no
 ## longer fits). Growing a rock narrows its other gaps, so this repeats, up
-## to 4 sweeps. About 460 gaps are sealed and 720 rocks change by 6.5 units
-## of radius on average (25 at most); ore rocks are not touched and no gate
-## (101 wide) or route link is closed. Call once, right after build().
+## to 4 sweeps. Several hundred gaps are sealed and the rocks that change grow by
+## a few units of radius on average; ore rocks are not touched and no gate
+## (85 wide) or route link is closed. Call once, right after build().
 ## Returns how many gaps it sealed. Costs about 0.1 s.
 func seal_tight_gaps() -> int:
 	var nearby_rocks := PackedInt32Array()
@@ -236,12 +253,14 @@ func seal_tight_gaps() -> int:
 	for sweep in 4:
 		var n := 0
 		# Step 1: every pair of ordinary rocks, each pair once (j after i).
-		for i in pos.size():
+		# Pebbles (index pebble_from on) are never sealed, as a rock or a neighbour.
+		var sealable := pos.size() if pebble_from < 0 else pebble_from
+		for i in sealable:
 			if alive[i] == 0 or node_rock[i] == 1:
 				continue
 			nearby(pos[i], rad[i] + 300.0, nearby_rocks)
 			for j in nearby_rocks:
-				if j <= i or alive[j] == 0 or node_rock[j] == 1:
+				if j <= i or j >= sealable or alive[j] == 0 or node_rock[j] == 1:
 					continue
 				# Step 2: the gap between their solid circles (95% of the
 				# radius, as in _add()). Grow both rocks by the same amount.
@@ -258,7 +277,7 @@ func seal_tight_gaps() -> int:
 	# the new sizes. Redraw the chunks, whose outlines changed.
 	queries.reset_clear()
 	for key in chunks:
-		(chunks[key] as AsteroidFieldChunk).queue_redraw()
+		(chunks[key] as AsteroidFieldChunk).remake()
 	return sealed
 
 
@@ -278,7 +297,7 @@ func _resize(i: int, r1: float) -> void:
 
 
 ## Remove rock `i` for good: mark it dead, take its collision circle out
-## of the physics world, redraw its chunk and send rock_destroyed. Does
+## of the physics world, take it out of its chunk's picture and send rock_destroyed. Does
 ## nothing if it is already gone.
 func destroy(i: int) -> void:
 	if alive[i] == 0:
@@ -288,7 +307,7 @@ func destroy(i: int) -> void:
 	PhysicsServer2D.body_set_space(bodies[i], RID())
 	var key := Vector2i(int(pos[i].x / CHUNK), int(pos[i].y / CHUNK))
 	if chunks.has(key):
-		(chunks[key] as AsteroidFieldChunk).queue_redraw()
+		(chunks[key] as AsteroidFieldChunk).drop(i)
 	rock_destroyed.emit(i)
 
 

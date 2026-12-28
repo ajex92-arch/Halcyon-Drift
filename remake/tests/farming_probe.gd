@@ -21,8 +21,17 @@ extends Node
 ## minion to the nearest enemy minion, the same distance at the samples where
 ## a lane pilot of that lane is idle, and the distance from the idle pilot
 ## itself to the nearest enemy minion. It only reads the game and draws no
-## random numbers, so the match plays exactly as without it. At the end (--secs,
-## or when a mothership dies) it prints one "FARMING_PROBE_JSON {...}" line and quits.
+## random numbers, so the match plays exactly as without it. It also sorts every
+## pilot death by its killer the way tests/pilot_audit.gd does (crash, turret,
+## minion, pilot, monster, mothership, other), writes down the deaths caused by
+## a mothership (with how far from its hull the pilot died), and lists every
+## stuck episode with its hull and place; the stuck bombers at the two rock
+## places (TRAP_A, TRAP_B) are counted on their own. It also watches the
+## motherships the way tests/fun_probe.gd does (the same helper, tests/lib/
+## fun_probe_motherships.gd: when a hull is first hit, how many sieges last 20
+## s and how many take 10% of a hull) and adds up the hull damage every
+## mothership takes by who dealt it. At the end (--secs, or when a mothership
+## dies) it prints one "FARMING_PROBE_JSON {...}" line and quits.
 ##
 ## HOW TO RUN IT ("godot" is the Godot console program, started from the
 ## folder that holds remake/):
@@ -47,12 +56,45 @@ extends Node
 ##                  stn_near_turret_s  the same within 150 of that turret's centre
 ##                  stuck_episodes, stuck_s  stuck ships, all AI pilots, and
 ##                                stuck_lane_episodes, stuck_lane_s for lane pilots
+##                  crew_stuck_...  the same counts for bought ships and wingmen
+##                                (crews), which are in none of the numbers above:
+##                                crew_stuck_episodes, crew_stuck_lane_episodes (a
+##                                crew not in the jungle role), and so on
+##                                Lane pilots are pilots not in the jungle: not the
+##                                Admiral, not a crew. The first line printed says
+##                                "counting=2"; a log without it counted crews as
+##                                pilots here
 ##                  deaths, deaths_lane  AI pilot ships destroyed; deaths_by_<x>
 ##                                the killer (minion, pilot, turret, rock, other)
 ##                  lh_all, lh_lane  last hits on enemy minions by AI pilots, and
 ##                                by lane pilots only (from the kill events)
 ##                  minions_died  minions destroyed by anything (by the victim's team)
-##   "front_enemy"       histogram: front minion to nearest visible enemy minion;
+##                  cause_<x>     AI pilot deaths by killer, as pilot_audit sorts them:
+##                                crash, turret, minion, pilot, monster, mothership, other
+##                  ms_deaths_early  deaths caused by a mothership before MS_EARLY_END
+##                                (20:00, 1,200 s of match time)
+##                  stuck_hull_<h>, stuck_s_<h>  stuck episodes and stuck seconds by hull
+##                  trap_a_episodes, trap_a_s, trap_b_episodes, trap_b_s  stuck
+##                                bomber episodes and seconds within TRAP_RADIUS of
+##                                TRAP_A and of TRAP_B
+##                  ms_dmg_<x>    hull points the motherships lost, by who dealt it
+##                                (counted on the team whose mothership was hit): big
+##                                (a large or capital pilot ship), medium, small_bomber,
+##                                small_other (Scout, Fighter, Lance Fighter), minion,
+##                                other (a turret, a mothership, a monster)
+##   "ms"         the mothership watcher's results (MsPart.results(), as in
+##                FUN_JSON): ms_first_hull_hit_min (per team, -1 = never),
+##                siege_assaults (sieges of 20 s or more), siege_bites (of them,
+##                the ones that took 10% of a hull), ms_hull (each hull every
+##                minute) and the rest of that list;
+##   "usage"      the game's own usage counters (Game.usage), for example how many
+##                times small_siege_skips made a small ship leave a mothership alone;
+##   "ms_death_notes"   up to MS_NOTES deaths caused by a mothership: [time, team,
+##                      seat, hull, brain state, x, y, distance from the killer's hull,
+##                      seconds since launch];
+##   "stuck_notes"      up to STUCK_NOTES stuck episodes: [time, team, seat, hull,
+##                      brain state, x, y, goal x, goal y];
+##   "front_enemy"      histogram: front minion to nearest visible enemy minion;
 ##   "idle_front_enemy"  the same at samples with an idle lane pilot on that lane
 ##                       (the counters idle_no_front and idle_no_enemy count the
 ##                       idle samples with no wave out, or no enemy minion at all);
@@ -83,6 +125,29 @@ const IDLE_SPEED := 40.0
 const PARKED_AFTER := 5.0
 ## How many cases of a station goal inside our own turret are written down.
 const STATION_NOTES := 40
+## Match time (seconds) before which a death caused by a mothership counts as
+## early: 20:00, when the admiral can first order a mothership to move.
+const MS_EARLY_END := 1200.0
+## How many deaths caused by a mothership are written down.
+const MS_NOTES := 200
+## How many stuck episodes are written down.
+const STUCK_NOTES := 400
+## A place on the map to count stuck bombers at (world units): the lower
+## wall of the middle lane, among rocks, left of the map's centre (250 below the
+## lane's edge).
+const TRAP_A := Vector2(16410.0, 18550.0)
+## The second such place: the lower wall of the middle lane, among rocks, right
+## of the map's centre.
+const TRAP_B := Vector2(28346.0, 18550.0)
+## How close (world units) a stuck bomber must be to TRAP_A or TRAP_B to count there.
+const TRAP_RADIUS := 500.0
+## The helper that watches the motherships (hull pressure, sieges), shared with
+## tests/fun_probe.gd.
+const MsPart := preload("res://tests/lib/fun_probe_motherships.gd")
+## Seconds of game time between two looks at the sieges and the first hull hit.
+const MS_EVERY := 1.0
+## Seconds of game time between two looks at the motherships' hulls.
+const HULL_EVERY := 5.0
 ## Width (world units) of one histogram bucket.
 const BUCKET := 250.0
 ## How many buckets a histogram has before its last, open-ended bucket.
@@ -96,6 +161,14 @@ var secs := 1800.0
 var _next_sample := 0.0
 ## Game time of the next position sample.
 var _next_pos := 0.0
+## Game time of the next look at the sieges (MS_EVERY).
+var _next_ms := 0.0
+## Game time of the next look at the motherships' hulls (HULL_EVERY).
+var _next_hull := 0.0
+## Game time (seconds) at which the watch began: 0, or 25:00 with --late.
+var _start_t := 0.0
+## The mothership watcher.
+var _ms: MsPart
 ## Counters summed over both teams: name -> number.
 var _tot := {}
 ## The same counters per team: [Aurelian's dictionary, Vhorr's dictionary].
@@ -120,6 +193,10 @@ var _own := {}
 ## The cases of a station goal inside our own turret that were written down
 ## (see _note_station()).
 var _station_notes: Array = []
+## The deaths caused by a mothership that were written down (see _on_killed()).
+var _ms_death_notes: Array = []
+## The stuck episodes that were written down (see _positions()).
+var _stuck_notes: Array = []
 ## Per pilot key "team:slot": the match time of its last written-down case.
 var _note_t := {}
 
@@ -135,10 +212,19 @@ func setup(w: World) -> void:
 		secs += LateGame.START
 	_next_sample = world.time
 	_next_pos = world.time
+	_next_ms = world.time
+	_next_hull = world.time
+	_start_t = world.time
 	_front_enemy = _new_hist()
 	_idle_front_enemy = _new_hist()
 	_idle_pilot_enemy = _new_hist()
+	_ms = MsPart.new()
 	Events.unit_killed.connect(_on_killed)
+	# The per-hit event is sent only while Combat.emit_damage_events is on; the
+	# probe reads it and changes nothing.
+	world.combat.emit_damage_events = true
+	Events.damage_applied.connect(_on_damage)
+	print("farming_probe: counting=2 (the stuck and lane numbers leave out crews, lane numbers the Admiral too; crews are in crew_stuck_*)")
 
 
 ## A fresh histogram: BUCKETS + 1 zeros.
@@ -169,9 +255,9 @@ func _add_own(pkey: String, key: String, n: float) -> void:
 	d[key] = float(d.get(key, 0.0)) + n
 
 
-## Is `p` one of the lane pilots (top, mid, bot or flex, not a jungler)?
+## Is `p` one of the lane pilots (top, mid, bot or flex: not a jungler, not the Admiral, not a crew)?
 func _is_lane(p: PilotProfile) -> bool:
-	return p.role != "jungle"
+	return p.role != "jungle" and p.role != "admiral" and not p.is_crew
 
 
 ## Does the brain have a live target? (A target can be freed, so test it
@@ -208,6 +294,7 @@ func _on_killed(u: Node, info: RefCounted) -> void:
 		_add(team, "deaths_by_" + by)
 		if lane:
 			_add(team, "deaths_lane_by_" + by)
+		_sort_cause(s, d)
 	elif u is Minion:
 		var m := u as Minion
 		_add(m.team, "minions_died")
@@ -218,6 +305,64 @@ func _on_killed(u: Node, info: RefCounted) -> void:
 			_add(killer.team, "lh_all")
 			if _is_lane(killer):
 				_add(killer.team, "lh_lane")
+
+
+## One hit (Events.damage_applied): `target` was hit by `info` for `amount`
+## damage, `hull_dmg` of it to the hull. A hit on a mothership's hull is
+## handed to the mothership watcher (who dealt it: big, medium or small pilot
+## ships, minions, other) and counted here as ms_dmg_<x> on the team whose
+## mothership was hit, with the small pilot ships split into bombers and the
+## rest.
+func _on_damage(target: Node, info: RefCounted, _amount: float, hull_dmg: float) -> void:
+	var u := target as Unit
+	if u == null or u.kind != Unit.K_MOTHERSHIP or hull_dmg <= 0.0 or u.team > 1:
+		return
+	_ms.on_damage(target, info, hull_dmg)
+	var d := info as DamageInfo
+	var who := "other"
+	if d != null and d.source_profile != null:
+		if d.source_size >= Rules.SIZE_LARGE:
+			who = "big"
+		elif d.source_size == Rules.SIZE_MEDIUM:
+			who = "medium"
+		elif d.source != null and is_instance_valid(d.source) and d.source is Ship and (d.source as Ship).hull_id == "bomber":
+			who = "small_bomber"
+		else:
+			who = "small_other"
+	elif d != null and d.source_is_minion:
+		who = "minion"
+	_add(u.team, "ms_dmg_" + who, hull_dmg)
+
+
+## Sort the death of AI pilot ship `s` by its killer, the way tests/pilot_audit.gd
+## does: a crash (a collision), else the kind of the unit that fired the last
+## shot (turret, minion, pilot, monster, mothership), else other. A death caused
+## by a mothership is also counted as early when it happens before MS_EARLY_END,
+## and written down with the distance from the killer's hull.
+func _sort_cause(s: Ship, d: DamageInfo) -> void:
+	var team := s.profile.team
+	var ai := s.controller as PilotAI
+	var cause := "other"
+	var src: Unit = null
+	if d != null:
+		if d.kind == Rules.W_COLLISION:
+			cause = "crash"
+		elif d.source != null and is_instance_valid(d.source):
+			src = d.source
+			match src.kind:
+				Unit.K_TURRET: cause = "turret"
+				Unit.K_MINION: cause = "minion"
+				Unit.K_SHIP: cause = "pilot"
+				Unit.K_MONSTER, Unit.K_SNUB: cause = "monster"
+				Unit.K_MOTHERSHIP: cause = "mothership"
+	_add(team, "cause_" + cause)
+	if cause != "mothership":
+		return
+	if world.time < MS_EARLY_END:
+		_add(team, "ms_deaths_early")
+	if _ms_death_notes.size() < MS_NOTES:
+		_ms_death_notes.append([snappedf(world.time, 0.1), team, s.profile.slot, s.hull_id, ai.state, roundi(s.global_position.x),
+				roundi(s.global_position.y), roundi((src as Mothership).hull_dist(s.global_position)), roundi(world.time - ai.launched_at)])
 
 
 ## Every tick: take the samples that are due, and at the end print the JSON
@@ -231,6 +376,13 @@ func _physics_process(_dt: float) -> void:
 	if world.time >= _next_pos:
 		_next_pos += POSITION_EVERY
 		_positions()
+	if world.time >= _next_ms:
+		_next_ms += MS_EVERY
+		_ms.sample_first_hit(world)
+		_ms.sample_siege(world)
+	if world.time >= _next_hull:
+		_next_hull += HULL_EVERY
+		_ms.sample_hull(world)
 	if world.time >= secs or world.phase != "play":
 		_finish()
 
@@ -402,16 +554,40 @@ func _positions() -> void:
 		var fighting := _has_target(ai) and ai.state != "home" and ai.state != "retreat" and not ai.combat.target_far(s)
 		var far := s.global_position.distance_to(ai.goal) > 800.0
 		var stuck := moved < 150.0 and far and not fighting
-		var lane := _is_lane(ai.profile)
+		# A crew (a bought ship or a wingman) is not a pilot: its counts go under crew_ names of their own.
+		var crew := ai.profile.is_crew
+		var pre := "crew_" if crew else ""
+		var lane := ai.profile.role != "jungle" if crew else _is_lane(ai.profile)
+		var trap := _trap_of(s)
 		if stuck and not bool(_stuck.get(key, false)):
-			_add(ai.profile.team, "stuck_episodes")
+			_add(ai.profile.team, pre + "stuck_episodes")
+			_add(ai.profile.team, pre + "stuck_hull_" + s.hull_id)
 			if lane:
-				_add(ai.profile.team, "stuck_lane_episodes")
+				_add(ai.profile.team, pre + "stuck_lane_episodes")
+			if trap != "":
+				_add(ai.profile.team, pre + "trap_%s_episodes" % trap)
+			if not crew and _stuck_notes.size() < STUCK_NOTES:
+				_stuck_notes.append([snappedf(world.time, 0.1), ai.profile.team, ai.profile.slot, s.hull_id, ai.state,
+						roundi(s.global_position.x), roundi(s.global_position.y), roundi(ai.goal.x), roundi(ai.goal.y)])
 		if stuck:
-			_add(ai.profile.team, "stuck_s", POSITION_EVERY)
+			_add(ai.profile.team, pre + "stuck_s", POSITION_EVERY)
+			_add(ai.profile.team, pre + "stuck_s_" + s.hull_id, POSITION_EVERY)
 			if lane:
-				_add(ai.profile.team, "stuck_lane_s", POSITION_EVERY)
+				_add(ai.profile.team, pre + "stuck_lane_s", POSITION_EVERY)
+			if trap != "":
+				_add(ai.profile.team, pre + "trap_%s_s" % trap, POSITION_EVERY)
 		_stuck[key] = stuck
+
+
+## "a" or "b" when `s` is a bomber within TRAP_RADIUS of TRAP_A or TRAP_B, else "".
+func _trap_of(s: Ship) -> String:
+	if s.hull_id != "bomber":
+		return ""
+	if s.global_position.distance_to(TRAP_A) <= TRAP_RADIUS:
+		return "a"
+	if s.global_position.distance_to(TRAP_B) <= TRAP_RADIUS:
+		return "b"
+	return ""
 
 
 ## Print the FARMING_PROBE_JSON line (see HOW TO READ THE OUTPUT) and end the run.
@@ -428,10 +604,13 @@ func _finish() -> void:
 	var parked: Array = []
 	for v in _parked_by_5min:
 		parked.append(snappedf(float(v), 0.1))
-	print("FARMING_PROBE_JSON ", JSON.stringify({"time": snappedf(world.time, 1.0), "ended": world.phase != "play", "winner": world.winner,
+	var ended := world.phase != "play"
+	_ms.finish(world, ended)
+	print("FARMING_PROBE_JSON ", JSON.stringify({"time": snappedf(world.time, 1.0), "ended": ended, "winner": world.winner,
 			"tot": _round_all(_tot), "team": [_round_all(_team[0]), _round_all(_team[1])], "front_enemy": _front_enemy,
 			"idle_front_enemy": _idle_front_enemy, "idle_pilot_enemy": _idle_pilot_enemy, "parked_by_5min": parked, "pilots": pilots,
-			"station_notes": _station_notes}))
+			"ms": _ms.results(world.winner, ended, _start_t, world.time), "usage": Game.usage,
+			"station_notes": _station_notes, "ms_death_notes": _ms_death_notes, "stuck_notes": _stuck_notes}))
 	get_tree().quit()
 
 

@@ -1,34 +1,33 @@
 extends Node
 ## WHAT THIS IS: a measuring tool for the first minutes of a match. It
 ## answers one question about the computer pilots of BOTH teams: do they go
-## out to contest the three Crossing nodes (the ore nodes on the centre
-## line, x = 20000) early, stay there until their first wave comes, and
-## leave the opening for good when it does, or do they hang about near their
-## own base and fly home to shop first?
+## out to their lane's anchor (their own outer lane turret) early, stay there
+## until their first wave comes, and leave the opening for good when it does,
+## or do they hang about near their own base and fly home to shop first?
 ##
 ## HOW IT WORKS: every 0.25 game seconds it looks at every AI pilot and
 ## notes, per pilot: the distance to its own mothership at 10 s, the first
-## time it came within NEAR_R of its lane's Crossing node, when it first
+## time it came within NEAR_R of its lane's anchor node, when it first
 ## launched, when it first chose a jungle camp (t_camp, junglers), every
 ## trip home to SHOP (a trip home because of a retreat does not count), when
 ## its opening ended (t_done: the first sample with PilotAI.opening_done
 ## true), how many seconds it flew in the lane or jungle state with its
 ## opening NOT done more than REOPEN_GRACE seconds after its lane's first
-## wave reached the Crossing (reopen_s: a pilot that is dead, docked,
+## wave reached the anchor (reopen_s: a pilot that is dead, docked,
 ## retreating or flying home when the wave arrives must not start a second
 ## opening later), how many times it fell back from a fight (fb_total, and
 ## fb_open of those while its opening was still on), how many seconds it held
-## its Crossing in the "held" window (held_s, see below) and how many seconds
+## its anchor in the "held" window (held_s, see below) and how many seconds
 ## in the opening its goal was somewhere other than its opening spot (goal_off_s:
 ## a waypoint rally, a turret to defend, a siege, a defend call; not counted
 ## while it falls back, evades a turret or has a hold point). It also notes, per
 ## team and lane, when the first minion wave launched and when that wave
-## first reached the Crossing (its front minion level with the node, or
+## first reached the anchor (its front minion level with the node, or
 ## within ARRIVE_SHORT short of it), and how many AI pilots of that lane held
-## the Crossing (were within NEAR_R of it) on average between HELD_FROM
+## the anchor (were within NEAR_R of it) on average between HELD_FROM
 ## seconds and that arrival ("held"). A few times in the opening it takes a
 ## snapshot: for each team, how many pilots are flying, how far they are on
-## average from their own mothership and from their Crossing, how many are
+## average from their own mothership and from their anchor, how many are
 ## within NEAR_R of it, and the same count for each lane ("by_lane": near,
 ## flying). At the end it prints one "OPENING_JSON {...}" line, one
 ## "OPENING_FLAG ..." line for every pilot with reopen_s above REOPEN_MIN
@@ -40,15 +39,15 @@ extends Node
 ## WHO USES IT: main.gd loads it for --test=opening_probe. It only reads the
 ## game; it changes nothing in the match (it never calls
 ## PilotGoals.opening_active(), which records things). The pilot's lane is
-## the lane whose Crossing it is sent to in the opening (_lane_of(): the
+## the lane whose anchor it is sent to in the opening (_lane_of(): the
 ## brain's opening_lane() when the build has it, else lane_id(); junglers
 ## count as "mid", and in builds with the flex shift the flex pilot has its
 ## own lane).
 
-## A pilot counts as "at the Crossing" when it is within this many world
+## A pilot counts as "at the anchor" when it is within this many world
 ## units of the node's centre.
 const NEAR_R := 1500.0
-## A wave counts as having reached the Crossing when its front minion is
+## A wave counts as having reached the anchor when its front minion is
 ## within this many world units short of the point on the lane level with
 ## the node (or past it). Same number as PilotGoals.OPENING_ARRIVE.
 const ARRIVE_SHORT := 300.0
@@ -56,10 +55,10 @@ const ARRIVE_SHORT := 300.0
 const SNAP_TIMES := [10.0, 20.0, 30.0, 44.0, 60.0, 70.0, 80.0, 90.0, 100.0, 110.0, 120.0, 150.0, 200.0, 250.0]
 ## "Held" is counted from this game time (seconds) on: the AI admiral places
 ## its first waypoint at 60 s, and the question is whether the pilots stay at
-## their Crossings after it.
+## their anchors after it.
 const HELD_FROM := 60.0
 ## A pilot's opening should be over this many seconds after its lane's first
-## wave reached the Crossing (a pilot that was flying and thinking sees the
+## wave reached the anchor (a pilot that was flying and thinking sees the
 ## wave within a fraction of a second).
 const REOPEN_GRACE := 5.0
 ## A pilot is flagged when it spent more than this many seconds flying in the
@@ -82,13 +81,13 @@ var _last_t := 0.0
 var _rec := {}
 ## Per team and lane, key "team:lane": "spawn" (game time of the first wave
 ## minion launched, -1 = none yet) and "reach" (game time the wave first
-## reached the Crossing, -1 = not yet).
+## reached the anchor, -1 = not yet).
 var _wave := {}
 ## Per team and lane, key "team:lane": "s" (pilot-seconds spent within NEAR_R
-## of the lane's Crossing by that lane's AI pilots) and "w" (the seconds of
+## of the lane's anchor by that lane's AI pilots) and "w" (the seconds of
 ## the window, from HELD_FROM to the first wave's arrival or Rules.AI_OPENING_MAX,
 ## whichever comes first, that have been counted). "s" / "w" is the mean number
-## of pilots holding the Crossing.
+## of pilots holding the anchor.
 var _held := {}
 ## The snapshots taken so far (a list of Dictionaries).
 var _snaps := []
@@ -115,10 +114,10 @@ func _on_minion(m: Minion, _next: float) -> void:
 		w["spawn"] = snappedf(world.time, 0.01)
 
 
-## The Crossing node on `lane` (the middle node of that lane), or null.
-func _crossing(lane: String) -> ResourceNode:
+## The anchor of `team` on `lane` (its outer lane turret site), or null.
+func _anchor(lane: String, team: int) -> ResourceNode:
 	for n in world.nodes:
-		if n.node_kind == "middle" and n.lane == lane:
+		if n.node_kind == "outer" and n.lane == lane and n.side == team:
 			return n
 	return null
 
@@ -137,7 +136,7 @@ func _wave_s(lane: String, team: int) -> float:
 	return best
 
 
-## The lane whose Crossing pilot rain is sent to: PilotGoals.opening_lane()
+## The lane whose anchor the pilot is sent to: PilotGoals.opening_lane()
 ## when this build has it (the flex pilot has its own lane), else lane_id().
 func _lane_of(brain: PilotAI) -> String:
 	if brain.goals.has_method("opening_lane"):
@@ -166,7 +165,7 @@ func _physics_process(dt: float) -> void:
 
 
 ## The pilots whose opening started again after their lane's first wave had
-## reached the Crossing (reopen_s above REOPEN_MIN), with their lane's arrival
+## reached the anchor (reopen_s above REOPEN_MIN), with their lane's arrival
 ## time, the time their opening ended (-1 = never seen) and the seconds.
 func _flags() -> Array:
 	var out := []
@@ -181,7 +180,7 @@ func _flags() -> Array:
 func _sample() -> void:
 	var step := world.time - _last_t
 	_last_t = world.time
-	# Step 1: has a team's wave reached its Crossing yet? And is the "held"
+	# Step 1: has a team's wave reached its anchor yet? And is the "held"
 	# window (from HELD_FROM until that arrival) open for the lane?
 	for team in 2:
 		for lane: String in MapLayout.LANE_ORDER:
@@ -191,7 +190,7 @@ func _sample() -> void:
 				hw["w"] = float(hw["w"]) + step
 			if float(w["reach"]) >= 0.0 or float(w["spawn"]) < 0.0:
 				continue
-			var node := _crossing(lane)
+			var node := _anchor(lane, team)
 			if node == null:
 				continue
 			var s_node: float = Util.project_on_polyline(node.global_position, MapLayout.lane_points(lane, team))["s"]
@@ -243,7 +242,7 @@ func _sample() -> void:
 		r["fb_last"] = fb
 		# The opening's end, and a second opening: flying in the lane or
 		# jungle state with the opening not done, REOPEN_GRACE after the wave
-		# of the pilot's lane reached the Crossing.
+		# of the pilot's lane reached the anchor.
 		if float(r["t_done"]) < 0.0 and brain.opening_done:
 			r["t_done"] = snappedf(world.time, 0.1)
 		var reach := float((_wave["%d:%s" % [p.team, r["lane"]]] as Dictionary)["reach"])
@@ -254,9 +253,9 @@ func _sample() -> void:
 		if not brain.opening_done and world.time >= Rules.AI_OPENING_HOLD and (brain.state == "lane" or brain.state == "jungle") and brain.fallback_t <= 0.0 and brain.evade_t <= 0.0 and brain.hold_point == Vector2.INF:
 			if brain.goal.distance_to(brain.goals.opening_goal(ship)) > 50.0:
 				r["goal_off_s"] = float(r["goal_off_s"]) + step
-		# First arrival at the pilot's own lane's Crossing, and at any; and
-		# the time spent holding the own Crossing in the "held" window.
-		var node := _crossing(str(r["lane"]))
+		# First arrival at the pilot's own lane's anchor, and at any; and
+		# the time spent holding the own anchor in the "held" window.
+		var node := _anchor(str(r["lane"]), p.team)
 		if float(r["t_near"]) < 0.0 and node != null and ship.global_position.distance_to(node.global_position) <= NEAR_R:
 			r["t_near"] = snappedf(world.time, 0.1)
 		if node != null and world.time >= HELD_FROM and world.time < Rules.AI_OPENING_MAX and reach < 0.0 and ship.global_position.distance_to(node.global_position) <= NEAR_R:
@@ -265,16 +264,16 @@ func _sample() -> void:
 			r["held_s"] = float(r["held_s"]) + step
 		if float(r["t_near_any"]) < 0.0:
 			for lane: String in MapLayout.LANE_ORDER:
-				var cn := _crossing(lane)
+				var cn := _anchor(lane, p.team)
 				if cn != null and ship.global_position.distance_to(cn.global_position) <= NEAR_R:
 					r["t_near_any"] = snappedf(world.time, 0.1)
 					break
 
 
 ## A snapshot at game time `t`: per team, how many AI pilots fly, their mean
-## distance to their own mothership hull and to their lane's Crossing node,
+## distance to their own mothership hull and to their lane's anchor node,
 ## and how many are within NEAR_R of it; "by_lane" gives, for each lane, the
-## pilots of that lane that are within NEAR_R of its Crossing and those that
+## pilots of that lane that are within NEAR_R of its anchor and those that
 ## fly.
 func _snapshot(t: float) -> void:
 	var out := {"t": t}
@@ -295,7 +294,7 @@ func _snapshot(t: float) -> void:
 			if ship == null or not is_instance_valid(ship) or not ship.alive:
 				continue
 			var lane := _lane_of(brain)
-			var node := _crossing(lane)
+			var node := _anchor(lane, team)
 			if node == null or ms == null:
 				continue
 			n += 1

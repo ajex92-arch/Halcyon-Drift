@@ -27,11 +27,11 @@ static func on_research_done(w: World, team: int, _id: String) -> void:
 		if s.team == team:
 			s.stats_dirty = true
 	# Step 2: turret / drone upgrades apply to the ones already out there
-	# too. A turret's maximum hull is its type's hull x (1 + turret armour).
+	# too. A turret's maximum hull is Turret.full_hull().
 	var ts := w.teams[team]
 	for t in w.turrets:
 		if t.team == team and t.alive:
-			var want := float(t.tdef["hull"]) * (1.0 + ts.turret_armor)
+			var want := Turret.full_hull(t.tdef, ts.turret_armor)
 			# Only change it if it differs by more than 0.5 hull points.
 			if absf(want - t.hull_max) > 0.5:
 				var frac := t.hull_frac()

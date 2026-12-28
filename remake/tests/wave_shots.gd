@@ -1,6 +1,6 @@
 extends Node
 ## WHAT THIS IS: a photo tour of the first minion waves, run with a window
-## (added for T-07, the smaller waves). At each listed
+## (added for T-07, the smaller waves of the user test fork). At each listed
 ## match time it takes one picture per lane: the camera is pointed at
 ## Aurelian's wave on that lane and zoomed in so the ships of the wave can
 ## be told apart. It is for looking at what a wave is made of and how the

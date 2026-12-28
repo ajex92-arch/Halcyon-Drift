@@ -18,10 +18,13 @@ extends RefCounted
 ##   stats         stat name -> amount (the keys are explained in items.gd)
 ## Extra fields some modules have:
 ##   grants_boost  marks the Boost Cell, which gives boost to hulls without
-##                 a booster. (ShipStats checks for the id "boost_cell"
-##                 itself; no script reads this flag at the moment.)
+##                 a booster. (ShipStats asks Fit.grants_boost, which reads the
+##                 flag in the parts table (parts.gd); no script reads this
+##                 copy of it, only the tests do.)
 ##   adds_mount    the weapon id of an extra automatic gun it bolts on
-##                 (Ship and WorldHangar add the gun)
+##                 (Ship adds the gun through Fit.apply, which reads the parts
+##                 table; WorldHangar calls Ship.rebuild_module_mounts after a
+##                 swap. No script reads this copy, only the tests do.)
 ##   min_size      the smallest size class it fits (1 = corvettes and up)
 ##
 ## WHO USES IT: Ship (fitted modules, extra guns), ShipStats (the stats),
@@ -46,7 +49,7 @@ const MODULES := {
 	"shield_booster": {"label": "Shield Booster", "price": 140.0, "blurb": "+25% shields, +15% shield regeneration.", "stats": {"shield_pct": 0.25, "shield_regen_pct": 0.15}},
 	"capacitor": {"label": "Capacitor", "price": 110.0, "blurb": "+40% energy pool, +20% energy recharge.", "stats": {"energy_pct": 0.40, "energy_regen_pct": 0.20}},
 	"boost_cell": {"label": "Boost Cell", "price": 110.0, "blurb": "Adds boost (Shift) to ships without it; ships that have it boost harder and longer.", "stats": {"boost_pct": 0.25}, "grants_boost": true},
-	"pd_module": {"label": "PD Module", "price": 200.0, "blurb": "Adds an automatic point-defense gun. Corvettes and larger only.", "stats": {}, "adds_mount": "pd_gun", "min_size": 1},
+	"pd_module": {"label": "Point defense", "price": 200.0, "blurb": "Adds an automatic point-defense gun. Corvettes and larger only.", "stats": {}, "adds_mount": "pd_gun", "min_size": 1},
 	"sensor_suite": {"label": "Sensor Suite", "price": 100.0, "blurb": "+25% vision range.", "stats": {"vision_pct": 0.25}},
 }
 

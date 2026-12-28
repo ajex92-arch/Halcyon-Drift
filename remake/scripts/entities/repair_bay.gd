@@ -47,6 +47,9 @@ var drone_t := 0.0
 var mounts: Array[WeaponMount] = []
 ## True once it has the Bay Defenses shield and gun.
 var has_defenses := false
+## Bit mask of the teams that have seen this bay with its shield (Bay Defenses): set while such a team sees it, kept
+## after. The computer pilots' bomber choice reads it (PilotShopping).
+var shield_seen_mask := 0
 ## A reusable list for the asteroid search in Steer.avoid_rocks().
 var _rocks := PackedInt32Array()
 
@@ -120,6 +123,7 @@ func sim_update(dt: float) -> void:
 	_refresh_defenses()
 	if shields != null:
 		shields.tick(dt, 1.0)
+		shield_seen_mask |= visible_mask
 	for m in mounts:
 		m.update(dt, Vector2.ZERO, false, 1.0, 1.0, 1.0, null)
 	if state == "flying":

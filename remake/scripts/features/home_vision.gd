@@ -55,7 +55,7 @@ func in_zone(owner: int, p: Vector2) -> bool:
 	if ms != null and ms.alive and ms.hull_dist(p) < HOME_RADIUS:
 		return true
 	for tu: Turret in world.turrets:
-		if tu.team == owner and tu.alive and tu.node != null and tu.node.node_kind == "inner" and tu.global_position.distance_to(p) < TURRET_RADIUS:
+		if tu.team == owner and tu.alive and tu.node != null and tu.node.node_kind in MapLayout.HOME_SITE_KINDS and tu.global_position.distance_to(p) < TURRET_RADIUS:
 			return true
 	return false
 

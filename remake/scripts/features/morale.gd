@@ -1,7 +1,7 @@
 class_name MoraleFeature
 extends RefCounted
 ## WHAT THIS IS: the feature module for idea C9, the push/morale meter
-## (variant morale:on). DESIGN note for the user: the research rejected it,
+## (variant morale:on). DESIGN note for the designer: the research rejected it,
 ## because stronger minions are the opposite of the minion-dominance fix;
 ## it is built so it can be measured, and it stays switchable.
 ##

@@ -1,6 +1,7 @@
 extends Node
 ## WHAT THIS IS: the "lane probe": a small measuring tool for the minion
-## waves of an AI-vs-AI match (added for T-07, the smaller waves). It answers four plain questions: how many minions are
+## waves of an AI-vs-AI match (added for T-07, the smaller waves of the
+## user test fork). It answers four plain questions: how many minions are
 ## alive on each lane, how far down the lane each team's wave gets, which
 ## turrets are lost where and when, and how many credits the pilots earn
 ## from minion last hits.

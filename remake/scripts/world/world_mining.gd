@@ -24,13 +24,15 @@ extends RefCounted
 ##   - 120 if the enemy holds the node (has a live turret there)
 ##   - 45 for each of our drones lost there in the last 150 s
 ##   - the distance from the drone x 0.001 (a tiny tie-breaker)
-## Enemy inner nodes and nodes with under 80 ore left are skipped.
+## The enemy's own nodes (lane turret sites and jungle-team nodes) and nodes
+## with under 80 ore left are skipped.
 static func best_node_for_drone(w: World, team: int, from: Vector2) -> String:
 	var best := ""
 	var score := -INF
 	for n in w.nodes:
-		# Skip the enemy's inner nodes and nearly empty nodes.
-		if n.node_kind == "inner" and n.side != team:
+		# Skip the enemy's own nodes (their lane turret sites or in their jungle)
+		# and nearly empty nodes (a turret site has no ore at all).
+		if MapLayout.is_team_kind(n.node_kind) and n.side != team:
 			continue
 		var ore := n.total_ore()
 		if ore < 80.0:
@@ -45,7 +47,7 @@ static func best_node_for_drone(w: World, team: int, from: Vector2) -> String:
 		# How far each load has to travel home.
 		var haul := drop_off_point(w, team, n.global_position).distance_to(n.global_position)
 		# Recent drone losses there count heavily (playtest: one team lost 30
-		# drones by feeding them one at a time into the contested Crossing).
+		# drones by feeding them one at a time into a contested node).
 		var danger := float(w.teams[team].drone_danger(n.node_id, w.time))
 		# Add it all up and keep the best.
 		var s := minf(ore, 2000.0) * 0.06 * n.value - haul * 0.012 - float(working) * 22.0 - hostile * 120.0 - danger * 45.0 - from.distance_to(n.global_position) * 0.001

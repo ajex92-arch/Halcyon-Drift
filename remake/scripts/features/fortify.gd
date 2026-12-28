@@ -121,11 +121,12 @@ func _tag(team: int, _viewer: int) -> String:
 	return "FORTIFIED %ds" % int(ceil(left)) if left > 0.0 else ""
 
 
-## A turret was destroyed (Events.turret_destroyed): the first INNER turret a
-## team loses makes its Fortify ready again.
+## A turret was destroyed (Events.turret_destroyed): the first turret a team
+## loses at the home end of a lane (an inner or inhibitor site) makes its
+## Fortify ready again.
 func _on_turret_destroyed(turret: Node, _by_team: int) -> void:
 	var tu := turret as Turret
-	if tu == null or tu.node == null or tu.node.node_kind != "inner":
+	if tu == null or tu.node == null or tu.node.node_kind not in MapLayout.HOME_SITE_KINDS:
 		return
 	if not bool(_first_inner_lost[tu.team]):
 		_first_inner_lost[tu.team] = true
@@ -153,7 +154,7 @@ func _tick(dt: float) -> void:
 		hulls.append(ms.hull_frac() if ms != null else 0.0)
 		if hulls.size() > int(AI_WINDOW) + 1:
 			hulls.pop_front()
-		if AdmiralWeak.ai_acts(world, t):
+		if AdmiralWeak.ai_acts_seat(world, t):
 			_ai_think(t)
 
 
@@ -167,10 +168,11 @@ func _ai_think(team: int) -> void:
 	# Trigger 1: the mothership lost 4% hull or more within the last 5 s.
 	if hulls.size() > int(AI_WINDOW) and float(hulls[0]) - float(hulls[hulls.size() - 1]) >= AI_MS_LOSS:
 		go = true
-	# Trigger 2: an inner turret under 30% hull with 2+ enemy big ships near.
+	# Trigger 2: a home-end lane turret (inner or inhibitor site) under 30% hull
+	# with 2+ enemy big ships near.
 	if not go:
 		for tu: Turret in world.turrets:
-			if tu.team != team or not tu.alive or tu.node == null or tu.node.node_kind != "inner" or tu.hull_frac() >= AI_TURRET_HULL:
+			if tu.team != team or not tu.alive or tu.node == null or tu.node.node_kind not in MapLayout.HOME_SITE_KINDS or tu.hull_frac() >= AI_TURRET_HULL:
 				continue
 			var bigs := 0
 			for s: Ship in world.ships:

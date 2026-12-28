@@ -11,9 +11,9 @@ extends RefCounted
 ## lane, more than 2,500 from its home spot, the search radius is cut to
 ## FORWARD_DEFEND_RADIUS, 4,000, so a fight far from the base is not "an
 ## attack on the base". It does not exclude the middle of the map: with both
-## motherships parked 35% up the mid lane, at (15355, 13000) and (24645,
-## 13000), 9,290 apart, The Crossing (20000, 13000) is about 3,845 from each
-## hull, inside both teams' radius.) With 2 or more ships in the push, the alarm
+## motherships parked 35% up the mid lane, at (15355, 15600) and (24645,
+## 15600), 9,290 apart, the mid lane's centre site (20000, 15600) is about
+## 3,845 from each hull, inside both teams' radius.) With 2 or more ships in the push, the alarm
 ## goes off, except that while our own siege is on it takes a push within
 ## SIEGE_DROP_RADIUS (2,500) of our hull:
 ##   - TeamState.defend_point is set on our side of the push (the place
@@ -35,16 +35,17 @@ extends RefCounted
 ## defending() too.
 
 ## How close (world units, to our mothership's hull) enemy big ships must
-## be to count as attacking the base. Our inner ore nodes are about 7,200
-## (mid) and 12,100 (top and bottom) from the hull. A tuned number: a
+## be to count as attacking the base. Our inner turret sites are about 7,200
+## (mid) and 12,500 (top and bottom) from the hull. A tuned number: a
 ## feature module may change it for one match ("defend_radius", see
 ## Rules.tune).
 const DEFEND_RADIUS := 7000.0
 ## The radius used instead (at most) while our mothership is parked away
 ## from its home spot (more than 2,500 from it): 4,000 world units. From
 ## 20:00 the AI parks it 35% up the mid lane, where 7,000 from its hull
-## reaches well past the middle of the map. 4,000 still reaches The Crossing
-## (about 3,845 from each hull when both motherships are parked there), so a
+## reaches well past the middle of the map. 4,000 still reaches the mid
+## lane's centre site (about 3,845 from each hull when both motherships are
+## parked there), so a
 ## fight in the middle of the map counts as an attack on both bases.
 const FORWARD_DEFEND_RADIUS := 4000.0
 ## While our siege is on, the push must be this close to our hull (world
@@ -154,8 +155,8 @@ func update() -> void:
 		Events.feed.emit("%s capital ships are pushing into the %s base: all pilots defend!" % [Rules.TEAM_DISPLAY[1 - team], Rules.TEAM_DISPLAY[team]], "team", team)
 	ts.defend_point = near
 	ts.defend_until = world.time + 12.0
-	# Step 5: call off our own siege, unless our assault is about to win.
+	# Step 5: call off our own siege, unless our assault is about to win (the enemy hull as we saw it last).
 	var ems: Mothership = world.mothership(Rules.enemy_of(team))
-	if ts.siege_lane != "" and not (ts.siege_phase == "assault" and ems != null and ems.hull_frac() < 0.35):
+	if ts.siege_lane != "" and not (ts.siege_phase == "assault" and ems != null and float(ts.known_ems()["hp"]) < 0.35):
 		ts.siege_lane = ""
 		ts.siege_phase = ""

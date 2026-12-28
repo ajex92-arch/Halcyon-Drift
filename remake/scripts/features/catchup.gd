@@ -2,7 +2,7 @@ class_name CatchupFeature
 extends RefCounted
 ## WHAT THIS IS: the feature module for idea C6, catch-up income or shared
 ## team income (variants catchup:income and catchup:share). DESIGN note for
-## the user: the research rejected both because the money is passive or
+## the designer: the research rejected both because the money is passive or
 ## unearned and so softens the reward for skill; they are built so the
 ## screens can measure it (corr(skill, earned) and skill_rho_small are
 ## expected to drop).
@@ -17,7 +17,7 @@ extends RefCounted
 ##   share   (the Heroes of the Storm team-experience idea) 30% of every
 ##           credit a pilot earns from kills, assists, minions and
 ##           turrets is taken from them and put in the team's pool, and
-##           the pool is paid out at once, equally, to all 12 pilots of the
+##           the pool is paid out at once, equally, to all the pilots of the
 ##           team (alive or dead). The credits stay in the team, but are
 ##           spread evenly.
 ## There is nothing for the AI to decide: it spends the money it gets as
@@ -92,7 +92,7 @@ func _on_credits_earned(p: RefCounted, amount: float, reason: String) -> void:
 	var cut := amount * SHARE
 	earner.credits -= cut
 	earner.earned -= cut
-	# Step 2: pay it out equally to the 12 pilots of the team.
+	# Step 2: pay it out equally to the pilots of the team (the pilot seats; the admiral's seat is not paid).
 	var team: Array = []
 	for q: PilotProfile in world.profiles:
 		if q.team == earner.team and q.role != "admiral" and q.slot < Rules.PILOTS_PER_TEAM:

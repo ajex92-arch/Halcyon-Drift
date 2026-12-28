@@ -183,7 +183,7 @@ func _forced(team: int) -> bool:
 ## whose team has a siege or defence call flies the lane job (PilotGoals.
 ## think_lane, whose station comes from plan_for). Returns true when it did.
 func pilot_think(brain: PilotAI, ship: Ship) -> bool:
-	if brain.state != "jungle" or brain.profile.role != "jungle":
+	if not PilotGoals.in_jungle(brain) or brain.profile.role != "jungle":
 		return false
 	if not active(brain.profile.team) or not _forced(brain.profile.team):
 		return false

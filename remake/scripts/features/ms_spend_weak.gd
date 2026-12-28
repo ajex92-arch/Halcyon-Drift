@@ -1,9 +1,9 @@
 class_name MsSpendWeakFeature
 extends RefCounted
 ## WHAT THIS IS: the feature module for idea C8, "the mothership weakens
-## after big spends" (variant ms_spend_weak:on). REQ-CHANGE: the user's
-## requirement "the mothership should no longer become weaker after large
-## treasury spends" is reversed here, because this was the original brief's
+## after big spends" (variant ms_spend_weak:on). REQ-CHANGE: the
+## requirement that the mothership should no longer become weaker after large
+## treasury spends is reversed here, because this was the original brief's
 ## rule. It is built so it can be measured, and it stays switchable.
 ##
 ## HOW IT WORKS: it keeps a list of every spend from a team's treasury

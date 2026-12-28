@@ -122,7 +122,7 @@ func _case_wave_line() -> void:
 	md.next_wave = INF
 	_check("top bar: an infinite next wave reads 'No more minion waves'", HudTopBar.wave_line(md, 100.0) == "No more minion waves", HudTopBar.wave_line(md, 100.0))
 	md.next_wave = 130.0
-	_check("top bar: a wave due in 30 s reads 'Next minion wave 0:30'", HudTopBar.wave_line(md, 100.0) == "Next minion wave 0:30", HudTopBar.wave_line(md, 100.0))
+	_check("top bar: a wave due in 30 s reads 'Next wave 0:30'", HudTopBar.wave_line(md, 100.0) == "Next wave 0:30", HudTopBar.wave_line(md, 100.0))
 	md.next_wave = INF
 
 

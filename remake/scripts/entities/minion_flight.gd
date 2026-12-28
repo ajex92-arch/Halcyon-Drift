@@ -4,7 +4,8 @@ extends RefCounted
 ## file): its fighting pattern near a target, and its trip down the lane.
 ##
 ## HOW IT WORKS: this is a "static library" with no memory of its own: each
-## function is handed the minion and changes its velocity and rotation;
+## function is handed the minion and changes its velocity and rotation (the walk's step is Minion.walk(), which
+## holds the same sums as steer(), rock_push() and face() in one body: a change to those is made there too);
 ## Minion.sim_update() then moves it by its velocity on every tick. Velocity
 ## changes go through steer(), which limits them by the minion's `accel`
 ## (world units per second, per second) differently along and across the way
@@ -23,12 +24,33 @@ extends RefCounted
 ##     point (the lead point, Minion.aim_pt); the corvette's turret aims by
 ##     itself, so its nose follows the target.
 ##   - lane_move(): with no target, fly down the lane (or to the ordered
-##     spot) at the wave's shared pace.
+##     spot) at the wave's shared pace. A minion that is outside its lane's
+##     corridor (after a chase, or pushed by rocks) first aims back at the lane
+##     line, REJOIN_AHEAD further along, instead of at the far corner. A
+##     minion that the rocks hold still for PINNED_S seconds, on its lane or in
+##     a fight (rock_push()), takes no rock push for the next UNPIN_S seconds,
+##     so it cannot sit pinned for the rest of the match.
 ##   - face(): turn the nose toward an angle, no faster than `turn`.
 ## Distances are in world units (1 world unit is about one pixel at normal
 ## zoom).
 ##
 ## WHO USES IT: only Minion.sim_update(), on every second tick.
+
+
+## A walking minion slower than this (world units per second) with a rock pushing it
+## and its goal still far is pinned by the rocks.
+const PINNED_SPEED := 20.0
+## Seconds a minion must stay pinned before the rock push is switched off for it.
+const PINNED_S := 2.0
+## Seconds the rock push stays off for a minion that was pinned.
+const UNPIN_S := 3.0
+
+
+## How far (world units) along its lane, past the nearest point of the lane
+## line, a minion that is outside its lane's corridor aims when it walks back
+## (lane_move). Shorter turns it harder toward the lane; longer rejoins in a
+## shallower slant.
+const REJOIN_AHEAD := 1200.0
 
 
 ## Turn minion `m`'s nose toward angle `dir_angle` (radians), at most
@@ -117,49 +139,48 @@ static func combat_move(m: Minion, tp: Vector2, d: float, reach: float, dt: floa
 	# Change our velocity toward the wanted one (steer() holds the change
 	# to what our handling allows), then add the rock push.
 	steer(m, want, dt)
+	rock_push(m, want != Vector2.ZERO, dt)
+
+
+## Add the rock push of one step of `dt` seconds to minion `m`'s velocity, unless it has just been pinned. A minion that
+## the rocks hold still (the push of the rock it is pressed against equals its own acceleration, for PINNED_S seconds,
+## while it has somewhere to go: `going`) takes no rock push for the next UNPIN_S seconds, so it flies on through the
+## rock instead of staying there for the rest of the match (a minion has no body to bump: only this push keeps it off
+## the rocks).
+static func rock_push(m: Minion, going: bool, dt: float) -> void:
+	if m._unpin_t > 0.0:
+		m._unpin_t -= dt
+		return
 	m.velocity += m._rock_push * dt
+	if m.velocity.length_squared() < PINNED_SPEED * PINNED_SPEED and going and m._rock_push != Vector2.ZERO:
+		m._pin_t += dt
+		if m._pin_t >= PINNED_S:
+			m._pin_t = 0.0
+			m._unpin_t = UNPIN_S
+	else:
+		m._pin_t = 0.0
+
+
+## Is minion `m` inside its lane's corridor: does any leg of `lane_line` come within lane_half of it? The leg it was
+## last inside on is asked first, so a walking minion is mostly answered by one leg. The same answer as
+## Util.project_on_polyline() giving a "dist" not above lane_half, without working the whole line out.
+static func _in_corridor(m: Minion) -> bool:
+	var pts := m.lane_line
+	var legs := pts.size() - 1
+	var at := m.position
+	var half := m.lane_half
+	var leg := m.lane_leg
+	if leg < legs and at.distance_to(Util.closest_on_segment(at, pts[leg], pts[leg + 1])) <= half:
+		return true
+	for i in legs:
+		if at.distance_to(Util.closest_on_segment(at, pts[i], pts[i + 1])) <= half:
+			m.lane_leg = i
+			return true
+	return false
 
 
 ## With no target: fly minion `m` down its lane (or to its ordered spot)
 ## for one step of `dt` seconds.
 static func lane_move(m: Minion, dt: float) -> void:
-	var goal: Vector2
-	# Step 1: where to go. A "move" or "hold" order goes to the ordered spot
-	# (both work the same way here).
-	match str(m.order.get("type", "lane")):
-		"move", "hold":
-			goal = m.order.get("pos", m.position)
-		_:
-			# No lane points at all: head straight for the enemy mothership.
-			if m.path.is_empty():
-				goal = m.world.mothership(1 - m.team).position
-			else:
-				# Move on to the next lane point once within 700 of this one.
-				m.path_i = Steer.advance(m.path, m.path_i, m.position, 700.0)
-				goal = m.path[m.path_i]
-				# Lanes end at the enemy base; the mothership may have moved
-				# (from 20:00), so the last leg goes to where it is now.
-				if m.path_i >= m.path.size() - 1:
-					var ems := m.world.mothership(1 - m.team)
-					if ems != null and ems.alive:
-						goal = ems.position
-	# Step 2: fly there at the wave's pace (never faster than
-	# Minions.FORMATION_SPEED, 330 world units per second, so the wave
-	# stays together), slowing down within 300 of the goal, plus the rock
-	# push. The wanted velocity is the one Steer.seek() works out for the
-	# other light units: straight at the goal at that pace, and in
-	# proportion to the distance left inside 300 of it (stopping within 1).
-	var max_s := minf(m.speed, Minions.FORMATION_SPEED)
-	var to := goal - m.position
-	var d := to.length()
-	var want := Vector2.ZERO
-	if d >= 1.0:
-		want = to / d * (max_s if d > 300.0 else max_s * d / 300.0)
-	steer(m, want, dt)
-	m.velocity += m._rock_push * dt
-	# Step 3: face the way we fly, but only when moving faster than
-	# Minions.MIN_HEADING_SPEED (10 world units per second; length_squared is
-	# the speed times itself), so a nearly still minion doesn't spin on the
-	# spot.
-	if m.velocity.length_squared() > Minions.MIN_HEADING_SPEED * Minions.MIN_HEADING_SPEED:
-		face(m, m.velocity.angle(), dt)
+	# The whole step is in Minion.walk() (speed: one call in place of four, and the corridor asked less).
+	m.walk(dt)

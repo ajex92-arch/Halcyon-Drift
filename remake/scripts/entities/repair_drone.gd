@@ -7,7 +7,11 @@ extends Unit
 ## three modes:
 ##   MODE_BAY        belongs to a RepairBay; serves ships within the bay's
 ##                   range (1,400) and pauses while the bay is locked out
-##                   (its hull was hit in the last 5 s).
+##                   (its hull was hit in the last 5 s). With damage_model on, a
+##                   ship no enemy has hit for 5 s is mended much faster
+##                   (RepairData.BAY_CALM_PCT: a small craft ten times), and a kit
+##                   drone or a Logistics drone on a ship does not take the bay's
+##                   place on it.
 ##   MODE_LOGISTICS  belongs to a Logistics corvette (a support pilot
 ##                   ship); serves ships within 1,200 of it, and also
 ##                   repairs friendly repair bays and the mothership (at
@@ -169,8 +173,37 @@ func _heal(u: Unit, dt: float) -> void:
 		per = float(Structures.REPAIR_DRONE["heal"][1]) * 0.5
 	if u is Ship:
 		per *= (u as Ship).repair_recv
+	# The ship's own repairs stop below 40 percent healthy crew; another ship's or a base's drones do not.
+	if owner_unit == u and u.air_crew != null and not u.air_crew.can_repair():
+		return
+	if u is Ship and (u as Ship).repair != null:
+		var s := u as Ship
+		# A repair bay's drones at work come before a Logistics drone.
+		if mode == MODE_LOGISTICS and _stands_by(s):
+			return
+		# No more drones on one ship than the game allows: one too many does nothing at all.
+		if not s.repair.take(s, mode == MODE_KIT):
+			return
+		# The hull is mended more slowly with damage_model on (RepairData.HULL_PCT).
+		per *= float(RepairData.HULL_PCT[sz]) / 100.0
+		var rate := RepairData.KIT_RATE_PCT if mode == MODE_KIT else 100
+		# A bay works faster on a ship no enemy has hit for a while: the hull here, the rest in mend().
+		var calm := _bay_pct(s, sz)
+		per *= float(calm) / 100.0
+		if s.repair.mend(s, int(round(float(rate) * s.repair_recv)) * calm / 100):
+			healing = true
 	if u.heal(per * dt) > 0.0:
 		healing = true
+
+
+## The percent of this drone's work on `s` (size index `sz`): RepairData.BAY_CALM_PCT for a repair bay's drone on a ship
+## no enemy has hit for BAY_CALM_S seconds, else 100. Only asked with damage_model on (a ship with field repair).
+func _bay_pct(s: Ship, sz: int) -> int:
+	if mode != MODE_BAY or not owner_unit is RepairBay:
+		return 100
+	if world.time - s.last_enemy_hit_time < float(RepairData.BAY_CALM_S):
+		return 100
+	return int(RepairData.BAY_CALM_PCT[sz])
 
 
 ## How far from our owner we look for work, in world units: 1,200 for a
@@ -187,7 +220,13 @@ func _range() -> float:
 func _target_still_good() -> bool:
 	if target == null or not is_instance_valid(target) or not target.alive:
 		return false
-	if target.hull >= target.hull_max - 0.5:
+	# A ship that dies by function is a patient only while something needs mending: its hull also shows its crew,
+	# which no drone brings back.
+	var s := target as Ship
+	if s != null and s.by_function:
+		if not s.repair.needs(s):
+			return false
+	elif target.hull >= target.hull_max - 0.5 and not (s != null and s.repair != null and s.repair.needs(s)):
 		return false
 	return target.global_position.distance_to(owner_unit.global_position) < _range() + 200.0
 
@@ -204,16 +243,17 @@ func _pick_target() -> Unit:
 		if u.team != team or not u.alive or u == owner_unit:
 			continue
 		# Ships always; structures only for logistics drones, and never a
-		# turret (nothing can repair one, so no drone should hover over it).
+		# turret or a defense post (nothing can repair one, so no drone should
+		# hover over it).
 		var ok := u.kind == Unit.K_SHIP
-		if mode == MODE_LOGISTICS and u.is_structure() and u.kind != Unit.K_TURRET:
+		if mode == MODE_LOGISTICS and u.is_structure() and u.kind != Unit.K_TURRET and u.kind != Unit.K_POST:
 			ok = true
 		if not ok:
 			continue
 		if u.global_position.distance_to(owner_unit.global_position) > r:
 			continue
 		# Keep the one with the lowest hull fraction (0..1)...
-		var frac := u.hull_frac()
+		var frac := _want_frac(u)
 		if frac >= best_frac:
 			continue
 		# ...that still has room for one more drone.
@@ -230,13 +270,65 @@ func _pick_target() -> Unit:
 	return best
 
 
-## How many other live repair drones are working on `u` right now.
+## How badly `u` wants a drone, smaller is worse: its hull share; a leaking ship first; a ship with a full hull
+## but something broken after every damaged hull.
+func _want_frac(u: Unit) -> float:
+	var hurt := u.hull_frac()
+	if u is Ship and (u as Ship).repair != null:
+		var s := u as Ship
+		if s.air_crew != null and not s.air_crew.open.is_empty():
+			return hurt - 1.0
+		if s.repair.needs(s):
+			return minf(hurt, 0.994)
+		if s.by_function:
+			return 1.0  # nothing to mend, however thin its crew
+	return hurt
+
+
+## A drone that cannot work just now: its bay is locked out, or it is the kit of a ship too thin in crew.
+func stands_still(u: Unit) -> bool:
+	return not _may_heal() or (owner_unit == u and u.air_crew != null and not u.air_crew.can_repair())
+
+
+## How many other live repair drones are working on `u` right now. For a repair bay's drone, a kit drone and a
+## Logistics drone on a ship with field repair do not count: they do not take the bay's place.
 func _drones_on(u: Unit) -> int:
 	var n := 0
+	var field := u is Ship and (u as Ship).repair != null
 	for d: RepairDrone in world.repair_drones:
-		if d != self and d.alive and d.target == u:
-			n += 1
+		if d == self or not d.alive or d.target != u or (field and d.stands_still(u)):
+			continue
+		if field and d.mode != MODE_BAY and _of_bay():
+			continue
+		n += 1
 	return n
+
+
+## Is this a repair bay's own drone? (The mothership's supply drone flies in MODE_BAY and is not one.)
+func _of_bay() -> bool:
+	return mode == MODE_BAY and owner_unit is RepairBay
+
+
+## Must this Logistics drone stand by on `s`? Only while a repair bay's drone is at work there. Bay drones come first,
+## whichever drone is asked first in the tick; the places they leave go to the other drones but kits: the supply drone,
+## then the older Logistics drones, then this one.
+func _stands_by(s: Ship) -> bool:
+	var bays := 0
+	var ahead := 0
+	var older := true
+	for d: RepairDrone in world.repair_drones:
+		if d == self:
+			older = false
+			continue
+		if not d.alive or d.target != s or d.mode == MODE_KIT or not d._may_heal():
+			continue
+		if d.global_position.distance_to(s.global_position) >= s.radius + 60.0:
+			continue
+		if d._of_bay():
+			bays += 1
+		elif d.mode == MODE_BAY or older:
+			ahead += 1
+	return bays > 0 and bays + ahead >= int(Structures.REPAIR_DRONE["per_target"][Rules.size_index(s.size_class)])
 
 
 ## Combat.kill() calls this when we are shot down: a small puff of repair

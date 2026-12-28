@@ -62,6 +62,9 @@ static func adjust(ship: Ship, u: Unit) -> float:
 		if m.mount_type == WeaponMount.AUTO:
 			continue
 		var dps: float = float(m.def.get("dps", 0.0)) if m.is_beam else float(m.def.get("dmg", 0.0)) * float(m.def.get("rate", 1.0))
+		if m.is_bolt:
+			# The Lance's bolt: its damage over one delay and one recharge.
+			dps = float(m.def["dmg"]) / (float(m.def.get("delay", 0.0)) + float(m.def["recharge"]))
 		if dps > best_dps:
 			best_dps = dps
 			kind = m.kind

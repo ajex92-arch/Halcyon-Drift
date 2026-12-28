@@ -47,20 +47,56 @@ func mining_drone_count(team: int) -> int:
 
 ## True if a live enemy of `team` (not neutral) that is a pilot ship or a
 ## minion is within `r` world units of point `p`.
+## A unit that died since the hash was filled may be freed but still stand in it, so each entry is checked before it is read.
 func any_enemy_ship_near(p: Vector2, r: float, team: int) -> bool:
-	for u: Unit in world.unit_hash.query(p, r, scratch):
+	for av: Variant in world.unit_hash.query(p, r, scratch):
+		if av == null or not is_instance_valid(av):
+			continue
+		var u := av as Unit
 		if u.alive and u.team != team and u.team != Rules.NEUTRAL and (u.kind == Unit.K_SHIP or u.kind == Unit.K_MINION) and u.global_position.distance_to(p) < r:
 			return true
 	return false
 
 
+## The enemy pilot ships and minions of `team` within `r` world units of point `p`
+## as a dictionary: "pilots" and "minions" (how many) and "nearest" (the distance
+## to the nearest one, or -1 with none). It only reads the match.
+## With `seen_only` it counts and measures only the units `team` sees now (Unit.visible_to).
+## A freed unit still standing in the hash is skipped, as a dead one is.
+func enemy_ships_summary(p: Vector2, r: float, team: int, seen_only: bool = false) -> Dictionary:
+	var pilots := 0
+	var minions := 0
+	var nearest := INF
+	for sv: Variant in world.unit_hash.query(p, r, scratch):
+		if sv == null or not is_instance_valid(sv):
+			continue
+		var u := sv as Unit
+		if not u.alive or u.team == team or u.team == Rules.NEUTRAL or (u.kind != Unit.K_SHIP and u.kind != Unit.K_MINION):
+			continue
+		if seen_only and not u.visible_to(team):
+			continue
+		var d := u.global_position.distance_to(p)
+		if d >= r:
+			continue
+		if u.kind == Unit.K_SHIP:
+			pilots += 1
+		else:
+			minions += 1
+		nearest = minf(nearest, d)
+	return {"pilots": pilots, "minions": minions, "nearest": -1.0 if nearest == INF else nearest}
+
+
 ## The nearest live enemy of `team` (any kind, not neutral)
 ## within `r` world units of `p`, or null. If `filter` is given, a unit
 ## only counts when filter.call(unit) returns true.
+## A unit that died since the hash was filled may be freed but still stand in it, so each entry is checked before it is read.
 func nearest_enemy(p: Vector2, r: float, team: int, filter: Callable = Callable()) -> Unit:
 	var best: Unit = null
 	var bd := r
-	for u: Unit in world.unit_hash.query(p, r, scratch):
+	for nv: Variant in world.unit_hash.query(p, r, scratch):
+		if nv == null or not is_instance_valid(nv):
+			continue
+		var u := nv as Unit
 		# Skip the dead, our own side and neutrals.
 		if not u.alive or u.team == team or u.team == Rules.NEUTRAL:
 			continue
@@ -132,7 +168,7 @@ func bay_at(team: int, p: Vector2) -> RepairBay:
 	return null
 
 
-## A readable place name for news lines ("Top lane", "The Crossing", ...):
+## A readable place name for news lines ("Top lane", "Top Jungle North", ...):
 ## the first ore node (in map order) within 2000 world units, else the
 ## lane's label if `p` is in an open lane, else "the jungle".
 func place_name(p: Vector2) -> String:

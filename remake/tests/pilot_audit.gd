@@ -30,12 +30,16 @@ extends Node
 ## "AUDIT" line; at the end one "AUDIT_JSON {...}" line with every counter
 ## and the first examples of each problem, plus the lists of every pilot
 ## death ("deaths"), every stuck episode ("stucks") and every trap ("traps").
+## The computer Admiral's own ship is one of the flying AI pilots when it is in
+## the field; its share is also counted apart ("samples_adm", "stuck_episodes_adm",
+## "rock_contact_ticks_adm"), so a run can be read with and without it.
 ##
 ## HOW TO RUN IT ("godot" is the Godot console program, started from the
 ## folder that holds remake/):
 ##   godot --headless --path remake --fixed-fps 60 -- --all-ai --seed=7 --test=pilot_audit --secs=1500
 ## --late starts at 25:00 fully teched (LateGame.apply) and --secs then
-## counts from there.
+## counts from there. --late takes Cinder's three middle turrets away unless
+## --symmetric is given too.
 ##
 ## WHO USES IT: main.gd loads it for --test=pilot_audit. It only reads the
 ## game (it connects to Events.unit_killed and Events.damage_applied, and
@@ -64,6 +68,11 @@ const ROCK_NEAR_GAP := 60.0
 ## open, 1 = next to a rock, 2 = touching one); they end the counter names
 ## "stuck_class_..." and "stuck_seconds_...".
 const ROCK_CLASSES := ["open", "near", "contact"]
+
+## The phase each Battlecruiser was in at its last look, by ship id (a phase flip counts when it changes).
+var _sgb_last := {}
+## Per ship (its instance id): the direction to its approach goal point at its last approach sample (the TL line reads it).
+var _tl_prev_dir := {}
 
 ## The running match (set by setup()).
 var world: World
@@ -114,7 +123,7 @@ func setup(w: World) -> void:
 	world = w
 	secs = float(Game.opt("secs", 1500.0))
 	if Game.opt("late", false):
-		LateGame.apply(world)
+		LateGame.apply(world, Game.opt("symmetric") != null)
 		secs += LateGame.START
 		_report_t = LateGame.START + 60.0
 	Events.unit_killed.connect(_on_killed)
@@ -146,18 +155,27 @@ func _on_damage(target: Node, info: RefCounted, amount: float, hull_dmg: float) 
 	if t == null or di == null:
 		return
 	var src: Unit = di.source if (di.source != null and is_instance_valid(di.source)) else null
-	if src is Ship and (src as Ship).controller is PilotAI:
+	if _is_pilot_ship(src):
 		var tk := _kind_name(t)
 		_add("dmg_out_" + tk, amount)
 		_add("dmg_out_hull_" + tk, hull_dmg)
 		_add("dmgh_%s_%s" % [(src as Ship).hull_id, tk], amount)
-	if t is Ship and (t as Ship).controller is PilotAI:
+	if _is_pilot_ship(t):
 		_add("dmg_in", amount)
 		_add("dmg_in_hull", hull_dmg)
 		_add("dmg_in_from_" + _kind_name(src), amount)
 		# The same, counted per hull of the ship that was hit.
 		_add("dmgin_" + (t as Ship).hull_id, amount)
 		_add("dmgin_hull_" + (t as Ship).hull_id, hull_dmg)
+
+
+## Is `u` a ship flown by a pilot's brain? A bought ship's stand-in brain is a
+## PilotAI too, but its crew is not a pilot, so the audit leaves it out.
+func _is_pilot_ship(u: Node) -> bool:
+	var s := u as Ship
+	if s == null or not (s.controller is PilotAI):
+		return false
+	return s.profile == null or not s.profile.is_crew
 
 
 ## Add `n` to counter `key`.
@@ -180,7 +198,7 @@ func _physics_process(dt: float) -> void:
 	if world == null:
 		return
 	for s: Ship in world.ships:
-		if not s.alive or not (s.controller is PilotAI):
+		if not s.alive or not _is_pilot_ship(s):
 			continue
 		var rock := false
 		var ms_hit := false
@@ -200,6 +218,8 @@ func _physics_process(dt: float) -> void:
 		if rock:
 			var b := s.controller as PilotAI
 			_add("rock_contact_ticks")
+			if b.profile.role == "admiral":
+				_add("rock_contact_ticks_adm")
 			_add("rock_ticks_hull_" + s.hull_id)
 			_add("rock_contact_ticks_" + b.state)
 			if b.target != null and is_instance_valid(b.target) and b.state != "home" and not b.combat.target_far(s):
@@ -226,6 +246,7 @@ func _physics_process(dt: float) -> void:
 			int(c.get("home_target_in_reach", 0)), int(c.get("hold_far_not_approaching", 0)), int(c.get("hold_far", 0)),
 			int(c.get("no_route_far", 0)), int(c.get("pilot_deaths", 0)), int(c.get("death_crash", 0)), int(c.get("traps", 0))])
 	if world.time >= secs or world.phase != "play":
+		world.end_field_trips("match_end")
 		# Episodes and traps still running end here.
 		for key in _hist.keys():
 			_episode_end(_hist[key], "end")
@@ -238,15 +259,19 @@ func _physics_process(dt: float) -> void:
 func _sample() -> void:
 	var seen := {}
 	for p: PilotProfile in world.profiles:
+		if p.is_crew:
+			continue
 		_add("prof_" + p.state)
 	for s: Ship in world.ships:
-		if not s.alive or not (s.controller is PilotAI):
+		if not s.alive or not _is_pilot_ship(s):
 			continue
 		var b := s.controller as PilotAI
 		var key := b.profile.callsign
 		var h := _h(key)
 		seen[key] = true
 		_add("samples")
+		if b.profile.role == "admiral":
+			_add("samples_adm")
 		_add("state_" + b.state)
 		_add("samples_" + s.hull_id)
 		# Time spent in an escape (PilotEscape) by hull.
@@ -365,6 +390,78 @@ func _sample() -> void:
 						_add("sga_dt_%s_%s" % [s.hull_id, bk])
 						if s.controls.fire:
 							_add("sga_dtf_%s_%s" % [s.hull_id, bk])
+				# The C4 look: a Battlecruiser flown by the captain's rules whose target is the enemy mothership.
+				# Its phase, its gap to the shortest gun's reach, its forward thrust and its closing speed, so that
+				# the next run shows where it stops short. Read only.
+				if has_t and b.target is Mothership and s.hull_id == "battlecruiser" and PilotCombat.is_line(s, b.profile) and b.state != "retreat" and b.state != "home" and b.combat.last_gap_tick >= b.world.tick_count - 1:
+					var g: float = b.combat.last_gap
+					var gk: String = "in" if g <= -0.15 * PilotCombat.battery_reach(s) else ("edge" if g <= 0.0 else ("g1" if g <= 500.0 else ("g2" if g <= 1500.0 else "g3")))
+					var pk: String = ["app", "turn", "hold"][clampi(b.combat._phase, 0, 2)]
+					var closing: float = s.velocity.dot((b.target.global_position - s.global_position).normalized())
+					var fwd: float = s.controls.forward
+					var fk: String = "fneg" if fwd < -0.05 else ("fzero" if fwd <= 0.05 else "fpos")
+					var sk: String = "slow" if closing < 60.0 else "fast"
+					_add("sgb_n")
+					_add("sgb_pg_%s_%s" % [pk, gk])
+					_add("sgb_pf_%s_%s" % [pk, fk])
+					_add("sgb_gs_%s_%s" % [gk, sk])
+					var vf: float = s.velocity.dot(Vector2.from_angle(s.rotation))
+					var vl: float = sqrt(maxf(0.0, s.velocity.length_squared() - vf * vf))
+					_add("sgb_dir_%s_%s" % [pk, "side" if vl > absf(vf) else "nose"])
+					var hk: String = "hin" if b.combat.last_hold_gap <= 0.0 else ("h1" if b.combat.last_hold_gap <= 500.0 else "h2")
+					_add("sgb_hg_%s_%s" % [hk, pk])
+					var uid: int = s.get_instance_id()
+					if _sgb_last.has(uid) and _sgb_last[uid] != pk:
+						_add("sgb_flip_%s_to_%s" % [_sgb_last[uid], pk])
+					_sgb_last[uid] = pk
+					if b.combat._expo_hold:
+						_add("sgb_expo_" + gk)
+					if g > 0.0 and g <= 1500.0:
+						_add("sgb_near")
+						if vl > absf(vf):
+							_add("sgb_near_side")
+						if pk == "turn" and fk == "fzero" and sk == "slow":
+							_add("sgb_stall_turn")
+						if b.combat.last_hold_gap > 0.0 and pk != "hold" and sk == "slow":
+							_add("sgb_stall_spot")
+					# C4 look 2: the same samples read again. The flight part's own record of why the thrust was what it
+					# was, the closing speed to the spine point the captain steers by (closing above is the one to the
+					# centre), the nose against the line of sight to that point. Read only.
+					var lk_tp: Vector2 = b.combat.last_tp
+					var lk_close: float = s.velocity.dot((lk_tp - s.global_position).normalized())
+					var lk_sk: String = "slow" if lk_close < 60.0 else "fast"
+					var lk_los: float = absf(Util.ang_diff(s.rotation, (lk_tp - s.global_position).angle()))
+					var lk_lb: String = "a0" if lk_los < 0.3 else ("a1" if lk_los < 0.6 else ("a2" if lk_los < 1.4 else "a3"))
+					var lk_spd: float = s.velocity.length()
+					var lk_cap: bool = lk_spd >= 0.95 * s.f_max
+					var lk_vb: String = "v2" if lk_cap else ("v1" if lk_spd >= 0.5 * s.f_max else "v0")
+					var lk_why: int = b.flight.last_fwd_why if b.flight.last_fwd_tick == b.combat.last_gap_tick else 0
+					var lk_wk: String = ["none", "brake", "small", "offa", "offb", "push", "legbad", "legok"][clampi(lk_why, 0, 7)]
+					_add("sgl_%s_%s" % [pk, lk_lb])
+					_add("sgx_%s_%s_%s_c%s_t%s" % [pk, fk, gk, sk, lk_sk])
+					_add("sgv_%s_%s" % [pk, lk_vb])
+					if fk == "fzero":
+						var lk_cause: String = "cap" if lk_cap else ("nose" if (lk_why == 3 or lk_why == 4) else ("leg" if lk_why == 6 else "other"))
+						_add("sgc_%s_%s" % [pk, lk_cause])
+						_add("sgr_%s_%s_%s" % [pk, lk_wk, "cap" if lk_cap else "sub"])
+					if pk == "turn":
+						var lk_an: String = "under" if lk_los < 1.2 else ("broad" if lk_los <= 1.9 else "over")
+						_add("sgt_%s_%s" % [fk, lk_an])
+						if b.combat._expo_hold:
+							_add("sge_%s_%s" % [fk, lk_an])
+					# C4 look 3: one timeline line per sample counted above (TL, then the world tick, the ship's id, the phase
+					# letter, the gap, the closing speed to the spine point, the nose angle off the line of sight, the thrust
+					# class, the speed, the exposure flag, the approach goal kind and the course step). print() only.
+					var tl_gk: int = 0
+					var tl_step: float = 0.0
+					if pk == "app":
+						tl_gk = b.combat.last_goal_kind if b.combat.last_goal_kind > 0 else 3
+						var tl_dir: Vector2 = (b.combat.last_goal_pos - s.global_position).normalized()
+						if _tl_prev_dir.has(uid):
+							var tl_pd: Vector2 = _tl_prev_dir[uid]
+							tl_step = absf(tl_dir.angle_to(tl_pd))
+						_tl_prev_dir[uid] = tl_dir
+					print("TL %d %d %s %.1f %.1f %.3f %s %.1f %d %d %.3f" % [world.tick_count, uid, ["A", "T", "H"][clampi(b.combat._phase, 0, 2)], g, lk_close, lk_los, fk, lk_spd, 1 if b.combat._expo_hold else 0, tl_gk, tl_step])
 	# Pilots that were retreating and are gone from the sky docked (a death is
 	# counted in _on_killed, which clears the timer).
 	for k in _hist.keys():
@@ -382,7 +479,7 @@ func _sample() -> void:
 func _positions() -> void:
 	var seen := {}
 	for s: Ship in world.ships:
-		if not s.alive or not (s.controller is PilotAI):
+		if not s.alive or not _is_pilot_ship(s):
 			continue
 		var b := s.controller as PilotAI
 		var h := _h(b.profile.callsign)
@@ -449,6 +546,8 @@ func _rock_gap(p: Vector2, r: float) -> float:
 ## in `stucks`.
 func _episode_start(s: Ship, b: PilotAI, h: Dictionary) -> void:
 	_add("stuck_episodes")
+	if b.profile.role == "admiral":
+		_add("stuck_episodes_adm")
 	_add("stuck_" + b.state)
 	_example("stuck", {"who": b.profile.callsign, "hull": s.hull_id, "state": b.state, "pos": _v(s.global_position), "goal": _v(b.goal),
 		"goal_d": roundi(s.global_position.distance_to(b.goal)), "open": world.map.in_open_lane(s.global_position),
@@ -554,10 +653,10 @@ func _trap_end(h: Dictionary, why: String) -> void:
 func _on_killed(u: Node, info: RefCounted) -> void:
 	var di := info as DamageInfo
 	# Kills by AI pilots (any victim).
-	if di != null and di.source != null and is_instance_valid(di.source) and di.source is Ship and (di.source as Ship).controller is PilotAI:
+	if di != null and di.source != null and is_instance_valid(di.source) and _is_pilot_ship(di.source):
 		_add("kills_by_pilots_" + _kind_name(u as Unit))
 		_add("kills_by_hull_%s_%s" % [(di.source as Ship).hull_id, _kind_name(u as Unit)])
-	if not (u is Ship) or not ((u as Ship).controller is PilotAI):
+	if not _is_pilot_ship(u):
 		return
 	var s := u as Ship
 	var b := s.controller as PilotAI

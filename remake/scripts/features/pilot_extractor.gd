@@ -3,7 +3,7 @@ extends Unit
 ## WHAT THIS IS: a pilot's personal ore extractor, the small structure of
 ## the pilot_mining:extractor idea (PilotMiningFeature). A pilot pays 500
 ## credits to anchor one on a free ore node; it then pays its owner 3
-## credits per second for as long as it stands. REQ-CHANGE: the user removed
+## credits per second for as long as it stands. REQ-CHANGE: a requirement removed
 ## pilot-independent extractors, so this exists only as a switchable
 ## variant.
 ##

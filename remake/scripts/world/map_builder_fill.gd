@@ -13,11 +13,13 @@ extends RefCounted
 ##      a random radius between FILL_R_MIN (130) and FILL_R_MAX (250).
 ##      Every square uses exactly 3 random numbers, even when its rock is
 ##      thrown away, so the sequence never depends on which rocks are kept.
-##   2. Throw the rock away if it is too close to the centre line (its
-##      mirror copy would overlap it), or if _fill_ok() says it is in the
-##      way of open space.
+##   2. A rock too close to the centre line (its mirror copy would overlap
+##      it) is moved onto the line itself, so the line is filled with rocks
+##      like the rest of the jungle and no empty seam is left there. Throw
+##      the rock away if _fill_ok() says it is in the way of open space.
 ##   3. Otherwise keep it; it gets a mirror copy on Vhorr's half later
-##      (MapBuilder._emit_rocks()).
+##      (MapBuilder._emit_rocks()), except a rock on the centre line, which
+##      is its own mirror copy.
 ## Fill rocks may overlap lane wall rocks; only open space is protected.
 ##
 ## WHO USES IT: only MapBuilder._run(), which makes one, calls run() once
@@ -46,9 +48,10 @@ func run() -> void:
 			var p := Vector2((float(gx) + 0.5) * MapBuilder.FILL_SPACING, (float(gy) + 0.5) * MapBuilder.FILL_SPACING)
 			p += Vector2(mb.rng.next() - 0.5, mb.rng.next() - 0.5) * 2.0 * MapBuilder.FILL_JITTER
 			var r := mb.rng.range_f(MapBuilder.FILL_R_MIN, MapBuilder.FILL_R_MAX)
-			# Step 2: not too close to the centre line, and not in the way.
+			# Step 2: a rock too close to the centre line goes onto it; and not in
+			# the way.
 			if p.x > MapLayout.CX - r * 0.3:
-				continue
+				p.x = MapLayout.CX
 			if not _fill_ok(p, r):
 				continue
 			# Step 3: keep it.

@@ -13,7 +13,7 @@ extends Node
 ## It prints one line, DUEL_JSON {...}, at the end.
 ##
 ## HOW IT WORKS: every fight is an arena fight (tests/arena.gd's setup,
-## from tests/lib/arena_kit.gd: open space on the north-south connector,
+## from tests/lib/arena_kit.gd: open space in the middle of the mid lane,
 ## squads 1,000 world units either side of the centre, both holding the
 ## same ground, nobody may fly home to shop, a pilot that docks or dies is
 ## out). The fights run one after another in the same match: when one ends

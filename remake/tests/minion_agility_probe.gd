@@ -63,7 +63,8 @@ const EPS := 0.001
 
 ## The running match (set by setup()).
 var world: World
-## Where the minions are made and measured: open ground between the lanes.
+## Where the minions are made and measured: open ground in the middle of the
+## mid lane.
 var _home := Vector2.ZERO
 
 
@@ -71,7 +72,7 @@ var _home := Vector2.ZERO
 ## and start the run on the next frame.
 func setup(w: World) -> void:
 	world = w
-	_home = Vector2(MapLayout.CX, MapLayout.H * 0.3)
+	_home = Vector2(MapLayout.CX, MapLayout.CY - 1400.0)
 	world.set_physics_process(false)
 	_run.call_deferred()
 

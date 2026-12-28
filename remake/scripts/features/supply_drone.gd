@@ -74,7 +74,8 @@ func sim_update(dt: float) -> void:
 		retarget_t -= dt
 		if retarget_t <= 0.0:
 			retarget_t = 0.5
-			target = _pick_supply_target()
+			if not _keeps_patient():
+				target = _pick_supply_target()
 		if target != null and is_instance_valid(target) and target.alive:
 			var side := Vector2.from_angle(float(uid) * 2.3 + world.time * 0.7) * (target.radius + 18.0)
 			goal = target.global_position + side
@@ -94,6 +95,16 @@ func sim_update(dt: float) -> void:
 		rotation = velocity.angle()
 
 
+## With damage_model on a supply drone keeps its patient until the job is done (alive, in range, still in need).
+func _keeps_patient() -> bool:
+	if target == null or not is_instance_valid(target) or not (target is Ship) or not target.alive:
+		return false
+	var s := target as Ship
+	if s.repair == null or s.global_position.distance_to(point) > WORK_RANGE:
+		return false
+	return (not s.by_function and s.hull < s.hull_max - 0.5) or s.repair.needs(s)
+
+
 ## The most damaged friendly pilot ship within WORK_RANGE of the spot that is
 ## under 99.5% hull and still has room for one more drone, or null.
 func _pick_supply_target() -> Unit:
@@ -104,7 +115,7 @@ func _pick_supply_target() -> Unit:
 			continue
 		if s.global_position.distance_to(point) > WORK_RANGE:
 			continue
-		var frac := s.hull_frac()
+		var frac := _want_frac(s)
 		if frac >= best_frac:
 			continue
 		if _drones_on(s) >= int(Structures.REPAIR_DRONE["per_target"][Rules.size_index(s.size_class)]):

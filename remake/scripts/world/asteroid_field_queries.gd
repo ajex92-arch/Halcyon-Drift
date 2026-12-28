@@ -164,27 +164,35 @@ func _segment_hit_long(a: Vector2, b: Vector2, pad: float) -> Dictionary:
 	stamp_id += 1
 	var best_t := 2.0
 	var best := -1
+	# The square searched last.
+	var last_x := -1
+	var last_y := -1
 	for s in steps + 1:
 		# The point `s` steps along the line, and its grid square.
 		var p := a.lerp(b, float(s) / float(steps))
 		var cx := clampi(int(p.x / GRID), 0, cols - 1)
 		var cy := clampi(int(p.y / GRID), 0, rows - 1)
-		# That square and its 8 neighbours (skipping any off the grid).
-		for dy in range(-1, 2):
-			for dx in range(-1, 2):
-				var gx := cx + dx
-				var gy := cy + dy
-				if gx < 0 or gy < 0 or gx >= cols or gy >= rows:
-					continue
-				# Test each live rock there once; keep the earliest hit.
-				for i in (grid[gx + gy * cols] as PackedInt32Array):
-					if alive[i] == 0 or stamp[i] == stamp_id:
+		# The same square as the step before: every rock round it has been tested already. Off the map every step
+		# is pressed into the same edge square, so a line from far out costs no more than its way inside (FREEZE2).
+		if cx != last_x or cy != last_y:
+			last_x = cx
+			last_y = cy
+			# That square and its 8 neighbours (skipping any off the grid).
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var gx := cx + dx
+					var gy := cy + dy
+					if gx < 0 or gy < 0 or gx >= cols or gy >= rows:
 						continue
-					stamp[i] = stamp_id
-					var t := Util.seg_circle_t(a, b, pos[i], rad[i] * 0.95 + pad)
-					if t >= 0.0 and t < best_t:
-						best_t = t
-						best = i
+					# Test each live rock there once; keep the earliest hit.
+					for i in (grid[gx + gy * cols] as PackedInt32Array):
+						if alive[i] == 0 or stamp[i] == stamp_id:
+							continue
+						stamp[i] = stamp_id
+						var t := Util.seg_circle_t(a, b, pos[i], rad[i] * 0.95 + pad)
+						if t >= 0.0 and t < best_t:
+							best_t = t
+							best = i
 		# A hit before this point can't be beaten by rocks further on.
 		if best >= 0 and best_t <= float(s) / float(steps):
 			break

@@ -9,8 +9,7 @@ extends RefCounted
 ## below are the special turret rules: pilots must bring minions to hurt a
 ## turret properly ("backdoor protection", a damage modifier that is not
 ## applied while the damage modifiers are removed), turrets punish whoever
-## attacks a friendly ship nearby, and their damage climbs while they keep
-## shooting the same ship.
+## attacks a friendly ship nearby.
 ##
 ## WHO USES IT: Turret reads its type and the turret rules; AdmiralCommand
 ## and the AI admiral (AdmiralBuilder) build turrets; the admiral board
@@ -24,32 +23,42 @@ extends RefCounted
 ##   cost     price [credits, from the team treasury]
 ##   build    how long it takes to build [seconds]; it can't shoot until
 ##            it is finished
-##   hull     hit points (more with Platform Armor research). A turret
-##            cannot be repaired (Unit.heal refuses turrets)
-##   shield   shield points: 0 for both types, a turret has no shield (a
+##   hull     hit points (more with Platform Armor research), for a new and
+##            a rebuilt turret alike. A turret cannot be repaired (Unit.heal
+##            refuses turrets). The tuned number "turret_hull" multiplies it
+##            (Turret.full_hull())
+##   mend     hit points a second a rebuilt turret repairs (NodePersistFeature;
+##            more with Platform Armor, in the same share as the hull). It
+##            does not follow the hull: "turret_hull" leaves it as it is
+##   shield  shield points: 0 for both types, a turret has no shield (a
 ##            number above 0 would give it one shared pool, no zones)
 ##   radius   size, a circle [world units]
 ##   weapons  its guns (weapon ids from weapons.gd)
 ##   range    how far away it picks targets [world units] (more with Fire
 ##            Control research)
 ##   vision   how far it sees [world units]
-##   where    "any" node or only "inner" nodes (near our own mothership).
-##            The rule itself is written in ResourceNode.build_blocker();
-##            no script reads this field at the moment.
+##   where    "any" node or only the "inner" and "inhibitor" lane sites (the
+##            ones nearer our own mothership, TORP_SITE_KINDS). The rule
+##            itself is written in ResourceNode.build_blocker(); no script
+##            reads this field at the moment.
 ##   blurb    what it does, in words for players (read it through blurb())
 ##   blurb_removed  the same in words that name no damage modifier, shown
 ##            instead while the damage modifiers are removed (blurb())
 ## (Torpedo turrets also need Platform Missiles research.)
 const TURRETS := {
-	"pd": {"label": "PD Turret", "cost": 450.0, "build": 25.0, "hull": 2500.0, "shield": 0.0, "radius": 60.0,
+	"pd": {"label": "PD Turret", "cost": 450.0, "build": 25.0, "hull": 3750.0, "mend": 25.0, "shield": 0.0, "radius": 60.0,
 		"weapons": ["turret_pd_gun"], "range": 1500.0, "vision": 1800.0, "where": "any",
 		"blurb": "Rapid point-defense fire. Shreds strike craft and shoots down torpedoes; weak against big hulls.",
 		"blurb_removed": "Rapid point-defense fire. Shoots down torpedoes."},
-	"torp": {"label": "Torpedo Turret", "cost": 750.0, "build": 35.0, "hull": 3000.0, "shield": 0.0, "radius": 70.0,
-		"weapons": ["turret_torp"], "range": 2300.0, "vision": 2000.0, "where": "inner",
-		"blurb": "Homing torpedoes that punish frigates and capital ships. Only at nodes near our mothership.",
-		"blurb_removed": "Homing torpedoes. Only at nodes near our mothership."},
+	"torp": {"label": "Torpedo Turret", "cost": 750.0, "build": 35.0, "hull": 4500.0, "mend": 30.0, "shield": 0.0, "radius": 70.0,
+		"weapons": ["turret_torp"], "range": 2300.0, "vision": 2000.0, "where": "home",
+		"blurb": "Homing torpedoes that punish frigates and capital ships. Only at the inner and inhibitor turret sites near our mothership.",
+		"blurb_removed": "Homing torpedoes. Only at the inner and inhibitor turret sites near our mothership."},
 }
+## The kinds of node (MapLayout.NODES) where a torpedo turret may stand: the
+## lane turret sites nearer the team's own mothership. A PD turret may stand at
+## any node the team can hold.
+const TORP_SITE_KINDS := MapLayout.HOME_SITE_KINDS
 ## Player damage to a turret is multiplied by this when no minion of the
 ## attacker's team is within BACKDOOR_RADIUS of the turret.
 ## (x0.3, so a pilot alone does less than a third of the damage. This is
@@ -65,14 +74,8 @@ const BACKDOOR_RADIUS := 1800.0
 ## the turret's priority target for this long.
 ## (In seconds.)
 const AGGRO_WINDOW := 3.0
-## Consecutive shots on the same ship ramp damage by this much, up to max.
-## (+0.2 = +20% damage for every shot already fired at that ship; the count
-## starts again when the turret switches target.)
-const TURRET_RAMP := 0.2
-## The most the ramp can add: +1.0 = +100%, so at most double damage.
-const TURRET_RAMP_MAX := 1.0
-## No enemy ships within this of a node to start building there.
-## (In world units.)
+## No enemy ships within this of a lane node to start building there; a jungle
+## node uses TurretSite.JUNGLE_BUILD_RADIUS. (In world units.)
 const BUILD_CLEAR_RADIUS := 1500.0
 ## After a turret dies, nothing can be built at that node for this long, so
 ## a successful push has a window (playtest: rich late-game admirals rebuilt

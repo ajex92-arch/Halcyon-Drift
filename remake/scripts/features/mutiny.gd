@@ -21,7 +21,7 @@ extends Node
 ##   - Every pilot seat votes. A computer pilot votes yes when it has died
 ##     more often than it has killed, or when the team's treasury is at
 ##     least 2,500 (an admiral sitting on money). The human who called it
-##     votes yes. With 8 of the 12 pilot seats (VOTES_NEEDED) in favour,
+##     votes yes. With 8 pilot seats (VOTES_NEEDED, set for 12 seats) in favour,
 ##     the vote passes.
 ##   - When it passes, the CHAIR goes to the pilot seat holding the most
 ##     credits and the old admiral takes that seat:
@@ -52,7 +52,7 @@ const LEAD_RECOVER := -1.5
 const DEATH_WINDOW := 300.0
 ## Seconds between two votes of one team.
 const VOTE_GAP := 300.0
-## Pilot seats in favour needed to pass (of 12).
+## Pilot seats in favour needed to pass (set for the full-size team of 12 pilots; the 6v6 game has 5).
 const VOTES_NEEDED := 8
 ## A computer pilot votes yes when the treasury is at least this (credits).
 const HOARD := 2500.0
@@ -95,7 +95,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 ## A unit died (Events.unit_killed): remember when a pilot ship dies.
 func _on_killed(unit: Node, _info: RefCounted) -> void:
 	var u := unit as Unit
-	if u != null and u.kind == Unit.K_SHIP and u.team < 2:
+	if u != null and u.kind == Unit.K_SHIP and u.team < 2 and (u as Ship).wreck == null:
 		(deaths[u.team] as Array).append(world.time)
 
 
@@ -129,7 +129,7 @@ func _recent(team: int) -> int:
 func seats(team: int) -> Array:
 	var out: Array = []
 	for p: PilotProfile in world.profiles:
-		if p.team == team and p.role != "admiral":
+		if p.team == team and p.role != "admiral" and not p.is_crew:
 			out.append(p)
 	return out
 
@@ -198,11 +198,12 @@ func swap(team: int) -> void:
 		ts.admiral_docked = true
 		world.admiral_ai[team] = AdmiralAI.new(world, team)
 		world.human_role = "pilot"
-		Events.toast.emit("You are now a pilot (seat %d). A computer admiral has the chair." % (ap.slot + 1))
+		Events.toast.emit("You're Pilot %d. The computer now leads." % (ap.slot + 1))
 		# The HUD opens the hangar when the human respawns as a pilot.
 		Events.respawned.emit(ap)
 	elif world.admiral_ai[team] != null:
-		world.admiral_ai[team] = AdmiralAI.new(world, team)
+		# The new Admiral keeps the old one's profile (its numbers and switches).
+		world.admiral_ai[team] = AdmiralAI.new(world, team, (world.admiral_ai[team] as AdmiralAI).profile)
 	# Step 3: a fresh start for the "behind" clock.
 	behind_since[team] = -1.0
 

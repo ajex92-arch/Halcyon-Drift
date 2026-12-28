@@ -135,6 +135,8 @@ func _debug_lines() -> void:
 		# Each beam weapon's on/off timers and whether it is firing.
 		var beams := ""
 		for m: WeaponMount in s.mounts:
-			if m.is_beam:
+			if m.is_bolt:
+				beams += " bolt(ready %s recharge left %.2f firing %s)" % [m.ready(), m.recharge_frac(), m.beam_firing]
+			elif m.is_beam:
 				beams += " beam(on %.1f off %.1f firing %s)" % [m.beam_on, m.beam_off, m.beam_firing]
 		print("    %s %s state=%s intent=%s target=%s fire=%s energy=%d rot=%.2f%s" % [s.hull_id, s.profile.callsign, ai.state, ai.intent, tg, s.controls.fire, int(s.energy.value), s.rotation, beams])

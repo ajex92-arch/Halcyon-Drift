@@ -1,18 +1,18 @@
 class_name BeaconsFeature
 extends RefCounted
 ## WHAT THIS IS: the feature module for the "beacons" rule variant (fork
-## teamfights_jungle, idea D6): two salvage beacons on the connector that
-## the teams capture by hovering next to them, and that pay their owner and
+## teamfights_jungle, idea D6): two salvage beacons in the middle of the mid
+## lane that the teams capture by hovering next to them, and that pay their owner and
 ## blind the enemy's wards from time to time. REQ-CHANGE: "Remove the
 ## dynamic event zones" (a temporary sensor blackout) and the capture points
 ## that mining drones replaced.
 ##
 ## HOW IT WORKS:
-##   - Two beacons stand on the connector's centre line (x = 20,000), one in
-##     its upper half at y = 8,000 and one in its lower half at y = 18,000
-##     (open ground between the top and mid lanes, and between the mid and
-##     bottom lanes; if a rock is in the way the nearest free spot along the
-##     line is used). Both teams see them on the minimap.
+##   - Two beacons stand on the centre line (x = 20,000), in the middle of
+##     the mid lane, one in its upper half 3,000 above the map's middle line
+##     and one in its lower half 200 below it (if a rock is in the way the
+##     nearest free spot along the line is used). Both teams see them on the
+##     minimap.
 ##   - A team captures a beacon when one of its pilot ships hovers within 700
 ##     world units of it for 20 seconds with no enemy pilot ship within
 ##     1,500. The progress waits while an enemy pilot is within 1,500, and
@@ -38,8 +38,6 @@ extends RefCounted
 
 ## The variant key this module belongs to.
 const KEY := "beacons"
-## Where the two beacons would stand (world positions): upper, then lower.
-const SPOTS := [Vector2(20000, 8000), Vector2(20000, 18000)]
 ## A pilot within this many world units of a beacon counts as hovering at it.
 const CAPTURE_RADIUS := 700.0
 ## An enemy pilot within this many world units pauses a capture.
@@ -56,8 +54,6 @@ const PAY_RADIUS := 4000.0
 const BLACKOUT_EVERY := 90.0
 ## Seconds a blackout lasts.
 const BLACKOUT_TIME := 15.0
-## The y at which the map is split into the upper and lower half.
-const MID_Y := 13000.0
 ## Seconds between two capture steps.
 const STEP := 0.25
 ## A jungler or flex seat needs this many friendly small ships within
@@ -84,17 +80,30 @@ var _t := 0.0
 var _acc := 0.0
 
 
+## Where the two beacons would stand (world positions): upper, then lower. Read
+## from the active map plan each time, so it follows the map in use.
+static func spots() -> Array:
+	return [Vector2(MapLayout.CX, MapLayout.CY - 3000.0), Vector2(MapLayout.CX, MapLayout.CY + 200.0)]
+
+
+## The y at which the map is split into the upper and lower half: the mid
+## lane's centre line at the middle of the map.
+static func mid_y() -> float:
+	return MapLayout.CY - 1400.0
+
+
 ## Hook the module into match `w`: place the beacons and start the tick.
 func install(w: World) -> void:
 	world = w
-	for i in SPOTS.size():
-		beacons.append({"pos": _free_spot(SPOTS[i]), "upper": i == 0, "owner": -1, "progress": [0.0, 0.0],
+	var spot_list := spots()
+	for i in spot_list.size():
+		beacons.append({"pos": _free_spot(spot_list[i]), "upper": i == 0, "owner": -1, "progress": [0.0, 0.0],
 			"pay_t": 0.0, "black_t": 0.0, "blackout_until": 0.0})
 	w.tick_hooks.append(Callable(self, "tick"))
 
 
 ## `p` if no rock is within 300 of it, else the nearest free spot along the
-## connector's centre line (700 to 3,000 world units up or down from `p`).
+## centre line (700 to 3,000 world units up or down from `p`).
 func _free_spot(p: Vector2) -> Vector2:
 	for dy: float in [0.0, 700.0, -700.0, 1400.0, -1400.0, 2200.0, -2200.0, 3000.0, -3000.0]:
 		var q := p + Vector2(0.0, dy)
@@ -130,7 +139,7 @@ func tick(dt: float) -> void:
 
 ## Is world point `p` in beacon `b`'s half of the map?
 func _in_half(b: Dictionary, p: Vector2) -> bool:
-	return (p.y < MID_Y) == bool(b["upper"])
+	return (p.y < mid_y()) == bool(b["upper"])
 
 
 ## One capture step for beacon `b`: progress for a team with a pilot within

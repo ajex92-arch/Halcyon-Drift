@@ -107,20 +107,25 @@ const MINING_DRONE := {"label": "Mining Drone", "cost": 200.0, "max": 14, "start
 ##                    (Rules.VARIANT_DEFAULTS "retreat"): a 45 s systems
 ##                    failure
 const MOTHERSHIP := {
-	"hull": 16000.0, "shield": 6000.0, "shield_regen": 40.0, "shield_delay": 10.0, "hull_resist": 0.1,
+	## The hull was 16,000 until 2026-12-23 and is 30 percent stronger since (MSHULL1, DRAFT): with the guns in their
+	## new places (MSGUNS3) a match ended about two minutes sooner, and with this hull it lasts as long as before.
+	"hull": 20800.0,"shield": 6000.0, "shield_regen": 40.0, "shield_delay": 10.0, "hull_resist": 0.1,
 	"length": 1600.0, "beam": 340.0, "vision": 4500.0, "move_speed": 80.0, "turn": 0.05,
 	## Base guns: local offsets along the keel (x forward), y starboard.
 	## (Positions on the hull: x forward along the keel, the ship's
 	## backbone; y to the right, "starboard".) 6 point-defense guns and 2
-	## cannons from the start.
-	"pd_mounts": [Vector2(560, -120), Vector2(560, 120), Vector2(100, -150), Vector2(100, 150), Vector2(-400, -130), Vector2(-400, 130)],
+	## cannons from the start. A gun on the centre line (y = 0) turns all the
+	## way round, one off it only to its own side (MothershipGuns), so the
+	## point defense and flak guns sit on the centre line and reach past the
+	## bow and the stern; the cannons and heavy batteries sit in side pairs.
+	"pd_mounts": [Vector2(490, 0), Vector2(350, 0), Vector2(140, 0), Vector2(-140, 0), Vector2(-350, 0), Vector2(-490, 0)],
 	"cannon_mounts": [Vector2(300, -100), Vector2(300, 100)],
 	## Upgrade mounts, filled in order as research completes.
 	## (PD Grid II fills the 4 extra PD spots, Flak Batteries the 4 flak
 	## spots, Heavy Batteries I and II two heavy spots each, Ion Lance the
 	## ion spot.)
-	"extra_pd_mounts": [Vector2(700, 0), Vector2(-150, -160), Vector2(-150, 160), Vector2(-650, 0)],
-	"flak_mounts": [Vector2(450, -140), Vector2(450, 140), Vector2(-250, -150), Vector2(-250, 150)],
+	"extra_pd_mounts": [Vector2(720, 0), Vector2(280, 0), Vector2(-280, 0), Vector2(-650, 0)],
+	"flak_mounts": [Vector2(210, 0), Vector2(70, 0), Vector2(-70, 0), Vector2(-210, 0)],
 	"heavy_mounts": [Vector2(200, -60), Vector2(200, 60), Vector2(-300, -60), Vector2(-300, 60)],
 	"ion_mounts": [Vector2(650, 0)],
 	"dock_radius": 520.0,

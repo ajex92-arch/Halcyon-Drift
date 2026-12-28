@@ -11,7 +11,7 @@ extends RefCounted
 ##      rock after another with random sizes and small random gaps (this
 ##      uses random numbers). Where a jungle entrance opens on this edge it
 ##      puts a "gate" instead: two big rocks (MapBuilder.GATE_R) with a gap
-##      of MapLayout.CHOKE_GAP (86 world units) between their edges (on a
+##      of MapLayout.CHOKE_GAP (70 world units) between their edges (on a
 ##      straight stretch), which only strike craft fit through.
 ##   2. _corner_fill() plugs the wedge-shaped holes the straight walk leaves
 ##      on the outside of each bend, with a fan of rocks (no random numbers).

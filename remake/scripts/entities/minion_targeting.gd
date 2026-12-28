@@ -17,7 +17,7 @@ extends RefCounted
 ##     Bombers take 1500 off for structures and medium-or-bigger hulls.
 ##     The enemy mothership is checked on its own at the end (it isn't in
 ##     the spatial hash) and scored like a structure, by the distance to
-##     its hull.
+##     its hull, and only while our team can see it.
 ##     (Speed: the rock check is the costly part, so it is asked only of an
 ##     enemy that would become the best one so far; a hidden enemy never wins
 ##     and one that would not win anyway changes nothing, so the answer is the
@@ -95,11 +95,11 @@ static func pick_target(m: Minion) -> void:
 			best = u
 	# Step 4: the enemy mothership isn't in the spatial hash (its hull is
 	# too long), so check it here: in aggro range of its hull, it scores
-	# like a structure (bombers take 1500 off). This check does not look at
-	# visibility or the leash.
+	# like a structure (bombers take 1500 off), only when our team can see it;
+	# the leash is not checked here.
 	var ems := m.world.mothership(1 - m.team)
 	if ems != null and ems.alive:
-		if ems.hull_dist(m.position) < m.aggro:
+		if ems.hull_dist(m.position) < m.aggro and ems.visible_to(m.team):
 			var score := score_of(m, ems, now)
 			if score < best_score:
 				best = ems

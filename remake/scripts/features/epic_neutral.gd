@@ -1,17 +1,17 @@
 class_name EpicNeutralFeature
 extends RefCounted
 ## WHAT THIS IS: the feature module for the "epic" rule variant (fork
-## teamfights_jungle, idea D5): a timed epic neutral at the Crossing, the
-## middle of the connector, that both teams fight over. REQ-CHANGE: "Remove
+## teamfights_jungle, idea D5): a timed epic neutral at the middle of the map
+## (the mid lane's centre site), that both teams fight over. REQ-CHANGE: "Remove
 ## the dynamic event zones" (this is a timed spawn event).
 ##
 ## HOW IT WORKS: the variant has two values.
 ##   "dreadnought"  A Derelict Dreadnought (Jungle.CAMPS["dreadnought"]: 9,000
 ##                  hull, four guns of 3 shots per second x 15 damage and
 ##                  1,200 reach, up to four snub fighters, a new one every 12
-##                  seconds while it fights) appears at the Crossing at 18:00
+##                  seconds while it fights) appears at the middle of the map at 18:00
 ##                  and again 6 minutes after each time it dies. Every hull
-##                  class can reach it: the Crossing is open space (not
+##                  class can reach it: the middle of the map is open space (not
 ##                  jungle), so big ships fly there too. Both teams get a
 ##                  news line and a minimap mark. The team that makes the last
 ##                  hit gets the "Dreadnought Boon" for 180 seconds: all its
@@ -78,9 +78,6 @@ const EXECUTE_BELOW := 0.25
 const MS_BONUS := 1.25
 ## ...while the mothership is below this hull fraction.
 const MS_BELOW := 0.5
-## The Crossing: the middle of the connector (world position); the actual
-## spawn spot is the nearest free spot along the connector (see _find_spot).
-const CROSSING := Vector2(20000, 13000)
 ## A flex or jungler seat needs this many friendly small ships within
 ## FRIEND_RADIUS of it to go.
 const FRIENDS_NEEDED := 3
@@ -109,12 +106,19 @@ const GATHER_MAX := 60.0
 ## Seconds before a broken-up party may form again.
 const RETRY_AFTER := 90.0
 
+## The middle of the map (world position), read from the active map plan; the
+## actual spawn spot is the nearest free spot along the centre line (see
+## _find_spot).
+static func crossing() -> Vector2:
+	return Vector2(MapLayout.CX, MapLayout.CY)
+
+
 ## The match.
 var world: World
 ## The shared minion buffs (for the Boon).
 var buffs: MinionBuffs
 ## Where the Dreadnought stands (world position).
-var spot := CROSSING
+var spot := crossing()
 ## The live Dreadnought, or null (kept as a Variant: it may be freed).
 var dread: Variant = null
 ## Match time (seconds) at which the next Dreadnought appears.
@@ -177,15 +181,15 @@ func install(w: World) -> void:
 	w.tick_hooks.append(Callable(self, "tick"))
 
 
-## The spawn spot: the Crossing itself if no rock is within 600 of it,
-## otherwise the nearest free spot on the connector's centre line, trying
+## The spawn spot: the middle of the map itself if no rock is within 600 of it,
+## otherwise the nearest free spot on the centre line, trying
 ## 1,300, 1,800 and 2,400 world units down and up from the middle.
 func _find_spot() -> Vector2:
 	for dy: float in [0.0, 1300.0, -1300.0, 1800.0, -1800.0, 2400.0, -2400.0]:
-		var p := CROSSING + Vector2(0.0, dy)
+		var p := crossing() + Vector2(0.0, dy)
 		if not world.asteroids.blocked(p, 600.0):
 			return p
-	return CROSSING
+	return crossing()
 
 
 ## The live Dreadnought as a Derelict, or null.
@@ -214,7 +218,7 @@ func tick(dt: float) -> void:
 	if live() == null and world.time >= next_spawn:
 		dread = world.spawn_derelict("epic", "dreadnought", spot)
 		TfjKit.apply_test_hull(dread as Derelict)
-		TfjKit.news("A Derelict Dreadnought has appeared at the Crossing!")
+		TfjKit.news("A Scum Dreadnought has appeared at the middle of the map!")
 	# Step 2: the Elder Core running out.
 	if elder_team >= 0 and world.time >= elder_until:
 		_end_elder()
@@ -394,10 +398,21 @@ func _on_damage(target: Node, info: RefCounted, amount: float, _hull_dmg: float)
 		world.combat.kill(tu, di)
 	elif tu.kind == Unit.K_MOTHERSHIP and tu.hull_frac() < MS_BELOW:
 		_in_extra = true
-		tu.take_hit(di, amount * (MS_BONUS - 1.0))
+		bonus_hit(tu, di, amount * (MS_BONUS - 1.0))
 		_in_extra = false
 		Game.count_usage("elder_ms_hits")
 
+
+## The Elder Core's extra hit on target `tu`: `amount` more damage from the same
+## shot as `di`, through the same shield and armour path as any hit (take_hit). It
+## carries the original hit's impact point and a strength equal to its own amount,
+## and leaves `di` as it found it. Returns the damage the hull took.
+static func bonus_hit(tu: Unit, di: DamageInfo, amount: float) -> float:
+	var kept := di.strength
+	di.strength = amount
+	var took := tu.take_hit(di, amount)
+	di.strength = kept
+	return took
 
 ## Feature hook (PilotAI._feature_takes_over): go for the Dreadnought by the
 ## AI rules in the header. Returns true when it set the goal and target.

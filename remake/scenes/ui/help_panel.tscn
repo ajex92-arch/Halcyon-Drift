@@ -45,6 +45,13 @@ focus_mode = 0
 mouse_filter = 0
 text = "Admiral"
 
+[node name="Keys" type="Button" parent="Col/Head"]
+custom_minimum_size = Vector2(120, 32)
+layout_mode = 2
+focus_mode = 0
+mouse_filter = 0
+text = "Keys"
+
 [node name="Close" type="Button" parent="Col/Head"]
 custom_minimum_size = Vector2(0, 32)
 layout_mode = 2

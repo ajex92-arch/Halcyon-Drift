@@ -1,9 +1,9 @@
 extends Node
 ## WHAT THIS IS: the check that the mouse wheel over an open menu never
 ## zooms the camera behind it. The menus are the Admiral board (each of its
-## five tabs), the hangar (each of its four tabs), the help (each page),
-## the pause menu (its buttons and a question), the scoreboard and the end
-## screen. The camera zooms on the wheel input
+## five tabs), the hangar (each of its four tabs), the help (each page, the Keys page too),
+## the Controls page (each tab), the pause menu (its buttons and a question),
+## the scoreboard and the end screen. The camera zooms on the wheel input
 ## no screen used (CameraRig._unhandled_input), so a wheel turn over a
 ## menu must scroll the menu or do nothing.
 ##
@@ -46,10 +46,10 @@ extends Node
 ## PauseMenu.ask() / resume(). The quick checks (run_checks) run it for both roles.
 
 ## The board's tabs and the hangar's tabs, in the order they appear.
-const BOARD_TABS := ["Research", "Build", "Mothership", "Fleet", "Pilots"]
+const BOARD_TABS := ["Research", "Build", "Mothership", "Pilots"]
 ## The hangar's tab names, as its tab buttons show them. _run() visits each
 ## tab in turn and checks the hangar panel on it.
-const HANGAR_TABS := ["Ships", "Modules", "Gear", "Kits"]
+const HANGAR_TABS := ["Ships", "Parts", "Gear", "Kits"]
 ## Wheel turns each way at each point.
 const TURNS := 30
 
@@ -127,6 +127,15 @@ func _run() -> void:
 	for p: String in HelpPanel.PAGES.keys():
 		hud.help._show(p)
 		await _check("help " + p, hud.help)
+	hud._close_others(null)
+	# Step 4b: the help's Keys page and the Controls page, on each tab.
+	hud._toggle_help()
+	hud.help._show("Keys")
+	await _check("help Keys", hud.help)
+	hud._toggle_controls()
+	for m: String in ["home", "flying", "flying_board"]:
+		hud.controls.show_mode(m)
+		await _check("controls " + m, hud.controls)
 	hud._close_others(null)
 	# Step 4b: the pause menu, on its buttons and on a question. Its pause is
 	# lifted again for the check: a paused game would not hear the wheel at all,

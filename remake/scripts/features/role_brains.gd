@@ -16,8 +16,8 @@ extends RefCounted
 ## later (the arena tests make theirs after the match is built) get the
 ## new part too.
 ##
-## WHO USES IT: LanceRoleFeature (goals, combat), RoutingPayoffFeature
-## (systems) and BomberRoleFeature (shopping, targeting). It is never
+## WHO USES IT: RoutingPayoffFeature (systems) and BomberRoleFeature
+## (shopping, targeting). It is never
 ## called unless one of those features is on, so with every combat_roles
 ## key at its default the AI pilots keep their ordinary parts.
 
